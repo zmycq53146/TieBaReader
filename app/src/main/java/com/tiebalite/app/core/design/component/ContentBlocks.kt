@@ -1,0 +1,173 @@
+package com.tiebalite.app.core.design.component
+
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tiebalite.app.core.model.ContentBlock
+import com.tiebalite.app.core.model.ImageContent
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ContentBlocks(
+    blocks: List<ContentBlock>,
+    modifier: Modifier = Modifier,
+    onImageClick: (List<ImageContent>, Int) -> Unit,
+    onUserClick: (Long) -> Unit = {},
+    onOpenLink: (String) -> Unit = {},
+    onVideoClick: (String) -> Unit = {},
+    showMedia: Boolean = true,
+) {
+    val images = blocks.mapNotNull { (it as? ContentBlock.Image)?.content }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var inline = mutableListOf<ContentBlock>()
+
+        @Composable
+        fun flushInline() {
+            if (inline.isEmpty()) return
+            val snapshot = inline.toList()
+            inline = mutableListOf()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                snapshot.forEach { block ->
+                    when (block) {
+                        is ContentBlock.Text -> {
+                            SelectionContainer {
+                                Text(
+                                    text = block.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                        }
+                        is ContentBlock.Link -> {
+                            Text(
+                                text = block.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    block.url?.let(onOpenLink)
+                                },
+                            )
+                        }
+                        is ContentBlock.Mention -> {
+                            Text(
+                                text = "@${block.name}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    block.uid?.takeIf { it > 0 }?.let(onUserClick)
+                                },
+                            )
+                        }
+                        is ContentBlock.Emoticon -> EmoticonImage(block.code)
+                        is ContentBlock.Voice -> VoiceChip(block.durationSeconds)
+                        is ContentBlock.Video -> VideoPlaceholder(
+                            onOpen = block.webUrl?.let { url -> { onVideoClick(url) } },
+                        )
+                        is ContentBlock.Image -> Unit
+                    }
+                }
+            }
+        }
+
+        blocks.forEach { block ->
+            if (block is ContentBlock.Image || block is ContentBlock.Video) {
+                flushInline()
+                when (block) {
+                    is ContentBlock.Image -> if (showMedia) {
+                        val index = images.indexOf(block.content)
+                        if (block.content.isAnimated) {
+                            InlineGif(
+                                image = block.content,
+                                onClick = { onImageClick(images, index.coerceAtLeast(0)) },
+                            )
+                        } else {
+                            MediaGrid(
+                                images = listOf(block.content),
+                                maxVisible = 1,
+                                onImageClick = { onImageClick(images, index.coerceAtLeast(0)) },
+                            )
+                        }
+                    }
+                    is ContentBlock.Video -> VideoPlaceholder(
+                        onOpen = block.webUrl?.let { url -> { onVideoClick(url) } },
+                    )
+                    else -> Unit
+                }
+            } else {
+                inline.add(block)
+            }
+        }
+        flushInline()
+    }
+}
+
+@Composable
+private fun InlineGif(image: ImageContent, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val capabilities = manager?.activeNetwork?.let(manager::getNetworkCapabilities)
+    val onWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val url = image.originalUrl ?: image.thumbnailUrl ?: return
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        GifImage(
+            url = url,
+            playing = onWifi,
+            modifier = Modifier.fillMaxWidth().height(220.dp),
+        )
+        GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
+    }
+}
+
+@Composable
+private fun VoiceChip(seconds: Int) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "语音 ${seconds}s",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

@@ -1,0 +1,253 @@
+package com.tiebalite.app.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.design.component.ErrorState
+import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.SkeletonThreadCard
+import com.tiebalite.app.core.design.component.ThreadCard
+import com.tiebalite.app.core.design.displayForumName
+import com.tiebalite.app.core.design.formatCount
+import com.tiebalite.app.core.design.threadLink
+import com.tiebalite.app.core.model.Forum
+import com.tiebalite.app.navigation.appViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+@Composable
+private fun HotForumFeed(
+    forums: List<Forum>,
+    message: String?,
+    onOpenForum: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (message != null) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                    Text("推荐流暂时不可用", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "当前网络下匿名推荐接口受限，先看看热门吧。登录后功能会更完整。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onRetry) { Text("重试推荐流") }
+                }
+            }
+        }
+        item {
+            Text("热门吧", style = MaterialTheme.typography.titleMedium)
+        }
+        items(forums, key = { it.id }) { forum ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable { onOpenForum(forum.name) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(forum.title.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(forum.title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${formatCount(forum.memberCount)} 热度",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("进入", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    onOpenSearch: () -> Unit,
+    onOpenThread: (Long, Long?) -> Unit,
+    onOpenForum: (String) -> Unit,
+    onOpenUser: (Long, String) -> Unit,
+    onOpenMedia: () -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as TiebaApplication
+    val vm: HomeViewModel = appViewModel { HomeViewModel(it) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(listState, state.threads.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { last ->
+                if (state.threads.isNotEmpty() && last >= state.threads.lastIndex - 1) vm.loadMore()
+            }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    androidx.compose.foundation.layout.Column {
+                        Text("贴吧 Lite", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "无广告 · 安静地看贴",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Icons.Outlined.Search, contentDescription = "搜索")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = vm::refresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+            when {
+                state.showSkeleton -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(4) { SkeletonThreadCard() }
+                    }
+                }
+                state.threads.isEmpty() && state.hotForums.isNotEmpty() -> {
+                    HotForumFeed(
+                        forums = state.hotForums,
+                        message = state.error,
+                        onOpenForum = onOpenForum,
+                        onRetry = vm::retry,
+                    )
+                }
+                state.error != null && state.threads.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ErrorState(state.error.orEmpty(), onRetry = vm::retry)
+                    }
+                }
+                state.threads.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ErrorState(
+                            message = "没有获取到帖子，试试刷新或稍后再来",
+                            onRetry = vm::refresh,
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
+                            ThreadCard(
+                                thread = thread,
+                                modifier = Modifier.animateItem(),
+                                onClick = { onOpenThread(thread.id, thread.forumId) },
+                                onForumClick = onOpenForum,
+                                onUserClick = { onOpenUser(it, thread.author.resolvedName) },
+                                onImageClick = { images, index ->
+                                    app.container.mediaViewer.open(images, index)
+                                    onOpenMedia()
+                                },
+                                onBlockForum = { name -> vm.blockForum(name) },
+                                onBlockUser = { id -> vm.blockUser(id) },
+                                onCopyLink = {
+                                    clipboard.setText(AnnotatedString(threadLink(thread.id)))
+                                    scope.launch { snackbar.showSnackbar("链接已复制") }
+                                },
+                            )
+                        }
+                        if (state.loadingMore) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    LoadingDots()
+                                }
+                            }
+                        } else if (!state.hasMore) {
+                            item {
+                                Text(
+                                    "没有更多了",
+                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

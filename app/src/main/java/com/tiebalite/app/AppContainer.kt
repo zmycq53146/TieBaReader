@@ -1,0 +1,36 @@
+package com.tiebalite.app
+
+import android.content.Context
+import androidx.room.Room
+import com.tiebalite.app.core.data.AccountStore
+import com.tiebalite.app.core.data.BlockRepository
+import com.tiebalite.app.core.data.FavoriteRepository
+import com.tiebalite.app.core.data.HistoryRepository
+import com.tiebalite.app.core.data.SearchHistoryStore
+import com.tiebalite.app.core.data.SettingsStore
+import com.tiebalite.app.core.data.TiebaDatabase
+import com.tiebalite.app.core.network.TiebaClient
+import com.tiebalite.app.core.network.TiebaRequestBuilder
+import com.tiebalite.app.core.network.buildOkHttpClient
+import com.tiebalite.app.core.network.createDeviceProfile
+import com.tiebalite.app.feature.media.MediaViewerController
+
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    private val httpClient by lazy { buildOkHttpClient() }
+
+    val requestBuilder by lazy { TiebaRequestBuilder(createDeviceProfile(appContext)) }
+    val client by lazy { TiebaClient(requestBuilder, httpClient) }
+    val settings by lazy { SettingsStore(appContext) }
+    val accountStore by lazy { AccountStore(appContext) }
+    val searchHistory by lazy { SearchHistoryStore(appContext) }
+
+    private val database by lazy {
+        Room.databaseBuilder(appContext, TiebaDatabase::class.java, "tieba-lite.db").build()
+    }
+
+    val historyRepository by lazy { HistoryRepository(database.historyDao()) }
+    val favoriteRepository by lazy { FavoriteRepository(database.favoriteDao()) }
+    val blockRepository by lazy { BlockRepository(database.blockDao()) }
+    val mediaViewer by lazy { MediaViewerController() }
+}
