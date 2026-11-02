@@ -25,3 +25,11 @@ object TiebaResponseValidator {
         throw TiebaException.Api(code, message)
     }
 }
+
+private val alreadySignedCodes = setOf(1101, 1102, 160002)
+private val alreadySignedWords = listOf("已签到", "已经签到", "签过", "签到过")
+
+fun Throwable.isAlreadySignedForum(): Boolean {
+    val error = this as? TiebaException.Api ?: return false
+    return error.code in alreadySignedCodes || alreadySignedWords.any { error.message?.contains(it) == true }
+}

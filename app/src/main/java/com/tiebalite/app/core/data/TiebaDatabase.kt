@@ -8,6 +8,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.tiebalite.app.core.model.Forum
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "history")
@@ -35,6 +38,22 @@ data class BlockEntity(
     val type: String,
     val value: String,
     val createdAt: Long,
+)
+
+@Entity(tableName = "recent_forums")
+data class RecentForumEntity(
+    @PrimaryKey val name: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val visitedAt: Long,
+)
+
+@Entity(tableName = "favorite_forums")
+data class FavoriteForumEntity(
+    @PrimaryKey val name: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val savedAt: Long,
 )
 
 @Dao
@@ -85,15 +104,77 @@ interface BlockDao {
     suspend fun all(): List<BlockEntity>
 }
 
+@Dao
+interface RecentForumDao {
+    @Query("SELECT * FROM recent_forums WHERE name = :name LIMIT 1")
+    suspend fun find(name: String): RecentForumEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: RecentForumEntity)
+
+    @Query("SELECT * FROM recent_forums ORDER BY visitedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<RecentForumEntity>>
+
+    @Query("DELETE FROM recent_forums WHERE name NOT IN (SELECT name FROM recent_forums ORDER BY visitedAt DESC LIMIT :keep)")
+    suspend fun trim(keep: Int)
+}
+
+@Dao
+interface FavoriteForumDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: FavoriteForumEntity)
+
+    @Query("DELETE FROM favorite_forums WHERE name = :name")
+    suspend fun delete(name: String)
+
+    @Query("DELETE FROM favorite_forums WHERE name IN (:names)")
+    suspend fun deleteAll(names: List<String>)
+
+    @Query("SELECT COUNT(*) FROM favorite_forums WHERE name = :name")
+    suspend fun count(name: String): Int
+
+    @Query("SELECT * FROM favorite_forums ORDER BY savedAt DESC")
+    fun observeAll(): Flow<List<FavoriteForumEntity>>
+}
+
 @Database(
-    entities = [HistoryEntity::class, FavoriteEntity::class, BlockEntity::class],
-    version = 1,
+    entities = [
+        HistoryEntity::class,
+        FavoriteEntity::class,
+        BlockEntity::class,
+        RecentForumEntity::class,
+        FavoriteForumEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class TiebaDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun favoriteDao(): FavoriteDao
     abstract fun blockDao(): BlockDao
+    abstract fun recentForumDao(): RecentForumDao
+    abstract fun favoriteForumDao(): FavoriteForumDao
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `recent_forums` (" +
+                "`name` TEXT NOT NULL, " +
+                "`displayName` TEXT NOT NULL, " +
+                "`avatarUrl` TEXT, " +
+                "`visitedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`name`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `favorite_forums` (" +
+                "`name` TEXT NOT NULL, " +
+                "`displayName` TEXT NOT NULL, " +
+                "`avatarUrl` TEXT, " +
+                "`savedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`name`))",
+        )
+    }
 }
 
 class HistoryRepository(private val dao: HistoryDao) {
@@ -130,6 +211,58 @@ class FavoriteRepository(private val dao: FavoriteDao) {
             dao.insert(FavoriteEntity(threadId, title, forumName, authorName, System.currentTimeMillis()))
             true
         }
+    }
+}
+
+class ForumLocalRepository(
+    private val recentDao: RecentForumDao,
+    private val favoriteDao: FavoriteForumDao,
+) {
+    val recent: Flow<List<RecentForumEntity>> = recentDao.observeRecent(RECENT_LIMIT)
+    val favorites: Flow<List<FavoriteForumEntity>> = favoriteDao.observeAll()
+
+    suspend fun recordVisit(name: String?, displayName: String? = null, avatarUrl: String? = null) {
+        val cleanName = cleanForumName(name)
+        if (cleanName.isEmpty()) return
+        val existing = recentDao.find(cleanName)
+        recentDao.upsert(
+            RecentForumEntity(
+                name = cleanName,
+                displayName = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.displayName ?: cleanName,
+                avatarUrl = avatarUrl?.takeIf { it.isNotBlank() } ?: existing?.avatarUrl,
+                visitedAt = System.currentTimeMillis(),
+            ),
+        )
+        recentDao.trim(RECENT_KEEP)
+    }
+
+    suspend fun toggleFavorite(forum: Forum) {
+        val cleanName = cleanForumName(forum.name)
+        if (cleanName.isEmpty()) return
+        if (favoriteDao.count(cleanName) > 0) {
+            favoriteDao.delete(cleanName)
+        } else {
+            favoriteDao.insert(
+                FavoriteForumEntity(
+                    name = cleanName,
+                    displayName = forum.displayName.trim().ifEmpty { cleanName },
+                    avatarUrl = forum.avatarUrl?.takeIf { it.isNotBlank() },
+                    savedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    suspend fun removeFavorites(names: Collection<String>) {
+        val cleanNames = names.map { cleanForumName(it) }.filter { it.isNotEmpty() }.distinct()
+        if (cleanNames.isNotEmpty()) favoriteDao.deleteAll(cleanNames)
+    }
+
+    private fun cleanForumName(name: String?): String = name.orEmpty().trim()
+
+    companion object {
+        const val RECENT_LIMIT = 10
+        private const val RECENT_KEEP = 50
     }
 }
 

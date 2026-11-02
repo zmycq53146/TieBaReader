@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.ContentBlocks
 import com.tiebalite.app.core.design.component.ErrorState
@@ -150,22 +152,25 @@ fun SubpostsScreen(
         bottomBar = {
             if (settings.writesEnabled) {
                 Surface(tonalElevation = 3.dp) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = "",
-                            onValueChange = {},
-                            readOnly = true,
-                            singleLine = true,
-                            placeholder = { Text(if (account == null) "登录后参与回复" else "回复楼中楼…") },
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = {
-                            if (account == null) onLogin() else dialog = true
-                        }) {
-                            Icon(Icons.Outlined.Send, contentDescription = "回复")
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = "",
+                                onValueChange = {},
+                                readOnly = true,
+                                singleLine = true,
+                                placeholder = { Text(if (account == null) "登录后参与回复" else "回复楼中楼…") },
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = {
+                                if (account == null) onLogin() else dialog = true
+                            }) {
+                                Icon(Icons.Outlined.Send, contentDescription = "回复")
+                            }
                         }
                     }
                 }
@@ -185,39 +190,42 @@ fun SubpostsScreen(
                 }
             }
             page != null -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "parent") {
-                        ParentPostCard(
-                            post = page.parentPost,
-                            onOpenMedia = { images, index ->
-                                app.container.mediaViewer.open(images, index)
-                                onOpenMedia()
-                            },
-                            onOpenUser = onOpenUser,
-                            onOpenLink = { url -> uriHandler.openUri(url) },
-                        )
-                    }
-                    items(page.subposts, key = { it.id.toString() }) { subpost ->
-                        SubpostCard(
-                            subpost = subpost,
-                            onOpenMedia = { images, index ->
-                                app.container.mediaViewer.open(images, index)
-                                onOpenMedia()
-                            },
-                            onOpenUser = onOpenUser,
-                            onOpenLink = { url -> uriHandler.openUri(url) },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                    if (state.loadingMore) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                LoadingDots()
+                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = side, end = side, top = 10.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "parent") {
+                            ParentPostCard(
+                                post = page.parentPost,
+                                onOpenMedia = { images, index ->
+                                    app.container.mediaViewer.open(images, index)
+                                    onOpenMedia()
+                                },
+                                onOpenUser = onOpenUser,
+                                onOpenLink = { url -> uriHandler.openUri(url) },
+                            )
+                        }
+                        items(page.subposts, key = { it.id.toString() }) { subpost ->
+                            SubpostCard(
+                                subpost = subpost,
+                                onOpenMedia = { images, index ->
+                                    app.container.mediaViewer.open(images, index)
+                                    onOpenMedia()
+                                },
+                                onOpenUser = onOpenUser,
+                                onOpenLink = { url -> uriHandler.openUri(url) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                        if (state.loadingMore) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    LoadingDots()
+                                }
                             }
                         }
                     }

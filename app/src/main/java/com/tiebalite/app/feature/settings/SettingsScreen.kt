@@ -47,6 +47,7 @@ import com.tiebalite.app.core.design.component.SectionHeader
 import com.tiebalite.app.core.model.GifPolicy
 import com.tiebalite.app.core.model.ImageQuality
 import com.tiebalite.app.core.model.ThemeMode
+import com.tiebalite.app.core.share.MediaShare
 import com.tiebalite.app.navigation.appViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -225,6 +226,7 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth().clickable {
                         SingletonImageLoader.get(context).diskCache?.clear()
                         SingletonImageLoader.get(context).memoryCache?.clear()
+                        MediaShare.clearSharedCache(context)
                     }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

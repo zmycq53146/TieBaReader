@@ -248,6 +248,11 @@ class ThreadViewModel(
                     page = page.currentPage,
                     floor = floor,
                 )
+                app.container.forumLocalRepository.recordVisit(
+                    name = page.forum.name,
+                    displayName = page.forum.displayName,
+                    avatarUrl = page.forum.avatarUrl,
+                )
             }.onFailure { error ->
                 _state.update {
                     it.copy(

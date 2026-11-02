@@ -1,16 +1,21 @@
 package com.tiebalite.app.core.design.component
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.ImageDecoder
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,14 +24,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -37,13 +46,17 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.model.ImageContent
+import com.tiebalite.app.core.share.MediaShare
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -52,65 +65,94 @@ fun MediaGrid(
     images: List<ImageContent>,
     modifier: Modifier = Modifier,
     maxVisible: Int = 9,
+    maxCellHeight: Dp = Adaptive.DetailImageMaxHeight,
     onImageClick: (Int) -> Unit,
 ) {
     if (images.isEmpty()) return
     val visible = images.take(maxVisible)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val gap = 4.dp
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         when {
             visible.size == 1 -> {
-                MediaCell(
-                    image = visible[0],
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp),
-                    onClick = { onImageClick(0) },
-                )
+                val image = visible[0]
+                val ratio = image.aspectRatio.coerceIn(0.45f, 2.4f)
+                val height = (maxWidth / ratio).coerceIn(140.dp, maxCellHeight)
+                val width = (height * ratio).coerceAtMost(maxWidth)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    MediaCell(
+                        image = image,
+                        modifier = Modifier
+                            .width(width)
+                            .height(height),
+                        onClick = { onImageClick(0) },
+                    )
+                }
             }
             visible.size == 2 -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val cellWidth = (maxWidth - gap) / 2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.Top,
+                ) {
                     visible.forEachIndexed { index, image ->
-                        MediaCell(
-                            image = image,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(140.dp),
-                            onClick = { onImageClick(index) },
-                        )
+                        val ratio = image.aspectRatio.coerceIn(0.45f, 2.4f)
+                        val height = (cellWidth / ratio).coerceIn(100.dp, maxCellHeight)
+                        val width = (height * ratio).coerceAtMost(cellWidth)
+                        Box(
+                            Modifier.weight(1f).height(height),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MediaCell(
+                                image = image,
+                                modifier = Modifier
+                                    .width(width)
+                                    .height(height),
+                                onClick = { onImageClick(index) },
+                            )
+                        }
                     }
                 }
             }
             else -> {
-                visible.chunked(3).forEachIndexed { rowIndex, rowImages ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        rowImages.forEachIndexed { columnIndex, image ->
-                            val index = rowIndex * 3 + columnIndex
-                            Box(Modifier.weight(1f)) {
-                                MediaCell(
-                                    image = image,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f),
-                                    onClick = { onImageClick(index) },
-                                )
-                                if (index == visible.lastIndex && images.size > maxVisible) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0x99000000)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            "+${images.size - maxVisible}",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.titleLarge,
-                                        )
+                val cellWidth = (maxWidth - gap * 2) / 3
+                val cellHeight = cellWidth.coerceIn(80.dp, maxCellHeight)
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    visible.chunked(3).forEachIndexed { rowIndex, rowImages ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                        ) {
+                            rowImages.forEachIndexed { columnIndex, image ->
+                                val index = rowIndex * 3 + columnIndex
+                                Box(Modifier.weight(1f).height(cellHeight)) {
+                                    MediaCell(
+                                        image = image,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onClick = { onImageClick(index) },
+                                    )
+                                    if (index == visible.lastIndex && images.size > maxVisible) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0x99000000)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                "+${images.size - maxVisible}",
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.titleLarge,
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            repeat(3 - rowImages.size) { Box(Modifier.weight(1f)) }
                         }
-                        repeat(3 - rowImages.size) { Box(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -118,28 +160,83 @@ fun MediaGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaCell(
     image: ImageContent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { menuExpanded = true },
+            ),
     ) {
         AsyncImage(
             model = image.thumbnailUrl ?: image.originalUrl,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
         if (image.isAnimated) {
             GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
         }
+        MediaActionsMenu(
+            image = image,
+            expanded = menuExpanded,
+            onDismiss = { menuExpanded = false },
+        )
     }
+}
+
+@Composable
+internal fun MediaActionsMenu(
+    image: ImageContent,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as TiebaApplication
+    val scope = rememberCoroutineScope()
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("分享图片") },
+            onClick = {
+                onDismiss()
+                scope.launch {
+                    val ok = runCatching {
+                        MediaShare.shareImage(context, app.container.client.httpClient, image)
+                    }.getOrDefault(false)
+                    if (!ok) Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        DropdownMenuItem(
+            text = { Text("分享链接") },
+            onClick = {
+                onDismiss()
+                shareImageLink(context, image.bestUrl)
+            },
+        )
+    }
+}
+
+internal fun shareImageLink(context: Context, url: String?) {
+    if (url.isNullOrBlank()) return
+    context.startActivity(
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, url)
+            },
+            "分享图片链接",
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 @Composable

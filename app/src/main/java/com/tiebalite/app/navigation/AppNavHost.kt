@@ -1,6 +1,10 @@
 package com.tiebalite.app.navigation
 
 import android.net.Uri
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -11,6 +15,8 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +32,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.tiebalite.app.core.design.Adaptive
+import com.tiebalite.app.core.model.SignPace
 import com.tiebalite.app.feature.account.FollowScreen
 import com.tiebalite.app.feature.account.LoginScreen
 import com.tiebalite.app.feature.account.MeScreen
@@ -40,6 +48,8 @@ import com.tiebalite.app.feature.media.MediaViewerScreen
 import com.tiebalite.app.feature.messages.MessagesScreen
 import com.tiebalite.app.feature.search.SearchScreen
 import com.tiebalite.app.feature.settings.SettingsScreen
+import com.tiebalite.app.feature.sign.SignManageScreen
+import com.tiebalite.app.feature.sign.SignRunScreen
 import com.tiebalite.app.feature.thread.SubpostsScreen
 import com.tiebalite.app.feature.thread.ThreadScreen
 
@@ -60,6 +70,8 @@ object Routes {
     const val BLOCKS = "blocks"
     const val SETTINGS = "settings"
     const val COMPOSER = "composer/{forumId}?forumName={forumName}"
+    const val SIGN_MANAGE = "sign/manage"
+    const val SIGN_RUN = "sign/run?ids={ids}&random={random}&skip={skip}&pace={pace}"
 }
 
 private data class Tab(
@@ -87,6 +99,9 @@ fun composerRoute(forumId: Long, forumName: String): String =
 fun subpostsRoute(threadId: Long, postId: ULong, forumId: Long, forumName: String): String =
     "subposts/$threadId/$postId/$forumId?forumName=${Uri.encode(forumName)}"
 
+fun signRunRoute(ids: List<Long>, randomOrder: Boolean, skipSigned: Boolean, pace: SignPace): String =
+    "sign/run?ids=${ids.joinToString(",")}&random=$randomOrder&skip=$skipSigned&pace=${pace.name}"
+
 @Composable
 fun AppNavHost(initialDeepLink: String? = null) {
     val navController = rememberNavController()
@@ -104,36 +119,61 @@ fun AppNavHost(initialDeepLink: String? = null) {
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        val selected = route == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
+    val navigateTab: (String) -> Unit = { target ->
+        navController.navigate(target) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= Adaptive.RailBreakpoint
+        Scaffold(
+            bottomBar = {
+                if (!useRail && showBottomBar) {
+                    NavigationBar {
+                        tabs.forEach { tab ->
+                            val selected = route == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
                     }
                 }
-            }
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.HOME,
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
+            },
+        ) { padding ->
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+            ) {
+                if (useRail && showBottomBar) {
+                    NavigationRail {
+                        tabs.forEach { tab ->
+                            val selected = route == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTab(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.HOME,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
             composable(Routes.HOME) {
                 HomeScreen(
                     onOpenSearch = { navController.navigate(searchRoute()) },
@@ -148,6 +188,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     onLogin = { navController.navigate(Routes.LOGIN) },
                     onOpenForum = { navController.navigate(forumRoute(it)) },
                     onOpenUser = { id, name -> navController.navigate(userRoute(id, name)) },
+                    onOpenSign = { navController.navigate(Routes.SIGN_MANAGE) },
                 )
             }
             composable(Routes.MESSAGES) {
@@ -196,6 +237,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     onOpenComposer = { id, forumName ->
                         navController.navigate(composerRoute(id, forumName))
                     },
+                    onLogin = { navController.navigate(Routes.LOGIN) },
                 )
             }
             composable(
@@ -291,6 +333,38 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     onLogin = { navController.navigate(Routes.LOGIN) },
                 )
             }
+            composable(Routes.SIGN_MANAGE) {
+                SignManageScreen(
+                    onBack = { navController.popBackStack() },
+                    onStart = { ids, randomOrder, skipSigned, pace ->
+                        navController.navigate(signRunRoute(ids, randomOrder, skipSigned, pace))
+                    },
+                )
+            }
+            composable(
+                route = Routes.SIGN_RUN,
+                arguments = listOf(
+                    navArgument("ids") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("random") { type = NavType.BoolType; defaultValue = true },
+                    navArgument("skip") { type = NavType.BoolType; defaultValue = true },
+                    navArgument("pace") { type = NavType.StringType; defaultValue = "Fast" },
+                ),
+            ) { entry ->
+                val ids = entry.arguments?.getString("ids")
+                    ?.split(',')
+                    ?.mapNotNull(String::toLongOrNull)
+                    .orEmpty()
+                val pace = entry.arguments?.getString("pace")
+                    ?.let { name -> runCatching { SignPace.valueOf(name) }.getOrNull() }
+                    ?: SignPace.Fast
+                SignRunScreen(
+                    ids = ids,
+                    randomOrder = entry.arguments?.getBoolean("random") ?: true,
+                    skipSigned = entry.arguments?.getBoolean("skip") ?: true,
+                    pace = pace,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(
                 route = Routes.COMPOSER,
                 arguments = listOf(
@@ -304,6 +378,8 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     onBack = { navController.popBackStack() },
                     onLogin = { navController.navigate(Routes.LOGIN) },
                 )
+            }
+                }
             }
         }
     }

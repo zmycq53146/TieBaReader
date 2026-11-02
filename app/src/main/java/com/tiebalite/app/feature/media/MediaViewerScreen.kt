@@ -1,11 +1,14 @@
 package com.tiebalite.app.feature.media
 
+import android.Manifest
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -64,13 +67,13 @@ import com.tiebalite.app.core.data.AppSettings
 import com.tiebalite.app.core.design.component.GifBadge
 import com.tiebalite.app.core.design.component.GifImage
 import com.tiebalite.app.core.model.GifPolicy
-import kotlinx.coroutines.Dispatchers
+import com.tiebalite.app.core.model.ImageContent
+import com.tiebalite.app.core.share.MediaSave
+import com.tiebalite.app.core.share.MediaShare
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.Request
 
 class MediaViewerViewModel(application: TiebaApplication) : ViewModel() {
     val settings = application.container.settings.settings.stateIn(
@@ -100,6 +103,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var saving by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val currentImage = data.images.getOrNull(pagerState.currentPage)
 
     LaunchedEffect(pagerState.currentPage) {
@@ -108,27 +112,35 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         playing = shouldAutoPlayGif(context, settings.gifPolicy)
     }
 
-    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/*")) { uri ->
-        val image = currentImage ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
+    var pendingSave by remember { mutableStateOf<ImageContent?>(null) }
+
+    val performSave: (ImageContent) -> Unit = { image ->
         scope.launch {
             saving = true
             val ok = runCatching {
-                val url = image.originalUrl ?: image.thumbnailUrl ?: return@runCatching false
-                val bytes = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
-                        .build()
-                    app.container.client.httpClient.newCall(request).execute().use { it.body.bytes() }
-                }
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                }
-                true
+                val url = image.bestUrl ?: return@runCatching false
+                val bytes = MediaShare.downloadBytes(app.container.client.httpClient, url)
+                    ?: return@runCatching false
+                val extension = MediaShare.extensionOf(bytes, image.isAnimated, url)
+                val fileName = "tieba_${System.currentTimeMillis()}.$extension"
+                MediaSave.saveImage(context, bytes, fileName, MediaShare.mimeTypeOf(extension))
             }.getOrDefault(false)
             saving = false
-            snackbar.showSnackbar(if (ok) "图片已保存" else "保存失败")
+            snackbar.showSnackbar(
+                if (ok) "已保存到 Pictures/${MediaSave.ALBUM_NAME}" else "保存失败",
+            )
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val image = pendingSave
+        pendingSave = null
+        if (granted && image != null) {
+            performSave(image)
+        } else if (!granted) {
+            scope.launch { snackbar.showSnackbar("未授予存储权限，无法保存") }
         }
     }
 
@@ -161,27 +173,41 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             )
                         }
                     }
-                    IconButton(onClick = {
-                        val url = currentImage?.let { threadImageLink(it.originalUrl ?: it.thumbnailUrl) }
-                        if (url != null) {
-                            context.startActivity(
-                                Intent.createChooser(
-                                    Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, url)
-                                    },
-                                    "分享图片链接",
-                                ),
-                            )
+                    IconButton(
+                        enabled = !sharing,
+                        onClick = {
+                            val image = currentImage ?: return@IconButton
+                            scope.launch {
+                                sharing = true
+                                val ok = runCatching {
+                                    MediaShare.shareImage(context, app.container.client.httpClient, image)
+                                }.getOrDefault(false)
+                                sharing = false
+                                if (!ok) snackbar.showSnackbar("分享失败")
+                            }
+                        },
+                    ) {
+                        if (sharing) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.Share, contentDescription = "分享", tint = Color.White)
                         }
-                    }) {
-                        Icon(Icons.Outlined.Share, contentDescription = "分享", tint = Color.White)
                     }
                     IconButton(
                         enabled = !saving,
                         onClick = {
-                            val extension = if (currentImage?.isAnimated == true) "gif" else "jpg"
-                            saveLauncher.launch("tieba_${System.currentTimeMillis()}.$extension")
+                            val image = currentImage ?: return@IconButton
+                            val needsPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                ) != PackageManager.PERMISSION_GRANTED
+                            if (needsPermission) {
+                                pendingSave = image
+                                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                performSave(image)
+                            }
                         },
                     ) {
                         if (saving) {
@@ -288,5 +314,3 @@ private fun shouldAutoPlayGif(context: Context, policy: GifPolicy): Boolean = wh
         capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 }
-
-private fun threadImageLink(url: String?): String? = url?.takeIf { it.isNotBlank() }

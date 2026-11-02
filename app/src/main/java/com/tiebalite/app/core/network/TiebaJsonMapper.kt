@@ -66,6 +66,24 @@ object TiebaJsonMapper {
         )
     }
 
+    fun forumInfo(payload: String, fallbackName: String): Forum {
+        val root = json(payload)
+        validate(root)
+        val forum = root.optJSONObject("forum")
+            ?: throw TiebaException.Decode(IllegalStateException("贴吧信息响应缺少 forum"))
+        val name = forum.string("name").ifBlank { fallbackName }
+        return Forum(
+            id = forum.long("id"),
+            name = name,
+            displayName = displayForum(name),
+            avatarUrl = TiebaRemoteUrl.normalize(forum.string("avatar")),
+            memberCount = forum.long("member_num").toInt(),
+            threadCount = forum.long("post_num").toInt(),
+            introduction = forum.string("slogan").ifBlank { forum.string("desc") },
+            isFollowed = forum.int("is_like") == 1,
+        )
+    }
+
     fun personalized(payload: String): List<ThreadSummary> {
         val root = json(payload)
         validate(root)

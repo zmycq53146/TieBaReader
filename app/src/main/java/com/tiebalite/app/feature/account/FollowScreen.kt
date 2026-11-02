@@ -1,54 +1,101 @@
 package com.tiebalite.app.feature.account
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.data.FavoriteForumEntity
+import com.tiebalite.app.core.data.RecentForumEntity
 import com.tiebalite.app.core.design.displayForumName
-import com.tiebalite.app.core.design.formatCount
-import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.EmptyState
 import com.tiebalite.app.core.design.component.LoadingDots
 import com.tiebalite.app.core.design.component.SectionHeader
 import com.tiebalite.app.core.model.Forum
 import com.tiebalite.app.navigation.appViewModel
+
+private data class ForumIconData(
+    val name: String,
+    val displayName: String,
+    val avatarUrl: String?,
+)
+
+private fun Forum.toIconData() = ForumIconData(
+    name = name,
+    displayName = displayName.ifBlank { name },
+    avatarUrl = avatarUrl,
+)
+
+private fun RecentForumEntity.toIconData() = ForumIconData(
+    name = name,
+    displayName = displayName.ifBlank { name },
+    avatarUrl = avatarUrl,
+)
+
+private fun FavoriteForumEntity.toIconData() = ForumIconData(
+    name = name,
+    displayName = displayName.ifBlank { name },
+    avatarUrl = avatarUrl,
+)
+
+private fun ForumIconData.toForum() = Forum(
+    name = name,
+    displayName = displayName,
+    avatarUrl = avatarUrl,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,114 +103,104 @@ fun FollowScreen(
     onLogin: () -> Unit,
     onOpenForum: (String) -> Unit,
     onOpenUser: (Long, String) -> Unit,
+    onOpenSign: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
     val vm: FollowViewModel = appViewModel { FollowViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
-    val recentForums = history.mapNotNull { entry -> entry.forumName?.let { it to entry } }
-        .distinctBy { it.first }
-        .take(8)
+    val recentForums by vm.recentForums.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val favoriteNames by vm.favoriteNames.collectAsStateWithLifecycle()
+    var managingFavorites by remember { mutableStateOf(false) }
+
+    val followedForums = remember(state.forums, favoriteNames) {
+        state.forums.filterNot { it.name in favoriteNames }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("关注") },
                 actions = {
+                    if (favorites.isNotEmpty()) {
+                        IconButton(onClick = { managingFavorites = true }) {
+                            Icon(Icons.Outlined.Checklist, contentDescription = "管理收藏")
+                        }
+                    }
                     if (account != null) {
                         IconButton(onClick = vm::refresh) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
+                        }
+                        IconButton(
+                            onClick = onOpenSign,
+                            modifier = Modifier.semantics { contentDescription = "一键签到" },
+                        ) {
+                            Text(
+                                "签",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 },
             )
         },
     ) { padding ->
-        if (account == null) {
-            Column(
-                Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        Icons.Outlined.Login,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Spacer(Modifier.size(10.dp))
-                    Text("登录后同步关注的吧", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.size(6.dp))
-                    Text(
-                        "匿名浏览不受影响，登录仅用于关注、收藏和签到。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.size(14.dp))
-                    Button(onClick = onLogin) { Text("登录贴吧账号") }
-                }
-                if (recentForums.isNotEmpty()) {
-                    SectionHeader("最近访问")
-                    recentForums.forEach { (forumName) ->
-                        RecentForumRow(forumName, onClick = { onOpenForum(forumName) })
-                    }
-                }
+        LazyColumn(
+            contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+            if (account == null) {
+                item(key = "login") { LoginPromptCard(onLogin) }
             }
-        } else {
-            val signedIn = account!!
-            LazyColumn(
-                contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize().padding(padding),
-            ) {
-                item(key = "account") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+
+            if (recentForums.isNotEmpty()) {
+                item(key = "recent-header") { SectionHeader("最近访问") }
+                item(key = "recent") {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
                     ) {
-                        Avatar(
-                            com.tiebalite.app.core.model.UserSummary(
-                                id = signedIn.uid.toLongOrNull() ?: 0,
-                                displayName = signedIn.name,
-                                portraitUrl = signedIn.portraitUrl,
-                            ),
-                            size = 44,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(signedIn.name.ifBlank { "贴吧用户" }, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "已登录 · 只读浏览优先",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        items(recentForums, key = { "recent-${it.name}" }) { entry ->
+                            ForumIconCell(
+                                icon = entry.toIconData(),
+                                favorite = entry.name in favoriteNames,
+                                onClick = { onOpenForum(entry.name) },
+                                onToggleFavorite = { vm.toggleFavorite(entry.toIconData().toForum()) },
+                                modifier = Modifier.width(66.dp),
                             )
                         }
                     }
                 }
-                item {
-                    SectionHeader("关注的吧 (${state.forums.size})") {
+            }
+
+            if (favorites.isNotEmpty()) {
+                item(key = "favorites-header") { SectionHeader("收藏的吧 (${favorites.size})") }
+                item(key = "favorites") {
+                    ForumIconGrid(
+                        items = favorites.map { it.toIconData() },
+                        favoriteNames = favoriteNames,
+                        onOpen = onOpenForum,
+                        onToggleFavorite = { icon -> vm.toggleFavorite(icon.toForum()) },
+                    )
+                }
+            }
+
+            if (account != null) {
+                item(key = "followed-header") {
+                    SectionHeader("关注的吧 (${followedForums.size})") {
                         if (state.loading) LoadingDots()
                     }
                 }
                 when {
-                    state.loading && state.forums.isEmpty() -> item {
+                    state.loading && state.forums.isEmpty() -> item(key = "loading") {
                         Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                             LoadingDots()
                         }
                     }
-                    state.error != null && state.forums.isEmpty() -> item {
+                    state.error != null && state.forums.isEmpty() -> item(key = "error") {
                         EmptyState(
                             "加载失败",
                             state.error.orEmpty(),
@@ -171,17 +208,89 @@ fun FollowScreen(
                             onAction = vm::refresh,
                         )
                     }
-                    state.forums.isEmpty() -> item {
+                    state.forums.isEmpty() -> item(key = "empty") {
                         EmptyState("还没有关注的吧", "去首页逛逛，找到喜欢的吧后再关注。")
                     }
-                    else -> items(state.forums, key = { it.id }) { forum ->
-                        FollowedForumRow(forum, onClick = { onOpenForum(forum.name) })
+                    followedForums.isEmpty() -> item(key = "all-favorited") {
+                        EmptyState("关注的吧都在收藏里", "在上方收藏区长按可以取消收藏。")
+                    }
+                    else -> item(key = "followed") {
+                        ForumIconGrid(
+                            items = followedForums.map { it.toIconData() },
+                            favoriteNames = favoriteNames,
+                            onOpen = onOpenForum,
+                            onToggleFavorite = { icon -> vm.toggleFavorite(icon.toForum()) },
+                        )
                     }
                 }
-                if (recentForums.isNotEmpty()) {
-                    item { SectionHeader("最近访问") }
-                    items(recentForums, key = { "recent-${it.first}" }) { (forumName) ->
-                        RecentForumRow(forumName, onClick = { onOpenForum(forumName) })
+            }
+        }
+    }
+
+    if (managingFavorites) {
+        FavoritesManageSheet(
+            favorites = favorites,
+            onDismiss = { managingFavorites = false },
+            onRemove = { names ->
+                vm.removeFavorites(names)
+                if (names.size >= favorites.size) managingFavorites = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun LoginPromptCard(onLogin: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Outlined.Login,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(36.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("登录后同步关注的吧", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "匿名浏览不受影响，登录仅用于关注、收藏和签到。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onLogin) { Text("登录贴吧账号") }
+    }
+}
+
+@Composable
+private fun ForumIconGrid(
+    items: List<ForumIconData>,
+    favoriteNames: Set<String>,
+    onOpen: (String) -> Unit,
+    onToggleFavorite: (ForumIconData) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val spacing = 8.dp
+        val minCell = 60.dp
+        val columns = (((maxWidth + spacing) / (minCell + spacing)).toInt()).coerceIn(3, 8)
+        val cellWidth = (maxWidth - spacing * (columns - 1)) / columns
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items.chunked(columns).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    rowItems.forEach { item ->
+                        ForumIconCell(
+                            icon = item,
+                            favorite = item.name in favoriteNames,
+                            onClick = { onOpen(item.name) },
+                            onToggleFavorite = { onToggleFavorite(item) },
+                            modifier = Modifier.width(cellWidth),
+                        )
                     }
                 }
             }
@@ -189,77 +298,151 @@ fun FollowScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FollowedForumRow(forum: Forum, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ForumAvatar(forum, 42.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(forum.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+private fun ForumIconCell(
+    icon: ForumIconData,
+    favorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(onClick = onClick, onLongClick = { menuExpanded = true })
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ForumAvatarCircle(icon.name, icon.avatarUrl, 52.dp)
+            Spacer(Modifier.height(6.dp))
             Text(
-                "${formatCount(forum.memberCount)} 关注 · ${formatCount(forum.threadCount)} 帖子",
+                text = displayForumName(icon.displayName),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Text("进入", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(if (favorite) "取消收藏" else "收藏此吧") },
+                onClick = {
+                    menuExpanded = false
+                    onToggleFavorite()
+                },
+            )
+        }
     }
 }
 
 @Composable
-private fun RecentForumRow(name: String, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            name.take(1),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(8.dp),
-        )
-        Spacer(Modifier.width(9.dp))
-        Text(displayForumName(name), style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
-private fun ForumAvatar(forum: Forum, size: androidx.compose.ui.unit.Dp) {
+private fun ForumAvatarCircle(name: String, avatarUrl: String?, size: Dp) {
     Box(
         Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (!forum.avatarUrl.isNullOrBlank()) {
+        if (!avatarUrl.isNullOrBlank()) {
             AsyncImage(
-                model = forum.avatarUrl,
+                model = avatarUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
             Text(
-                forum.title.take(1),
+                text = name.trim().take(1).ifBlank { "吧" },
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FavoritesManageSheet(
+    favorites: List<FavoriteForumEntity>,
+    onDismiss: () -> Unit,
+    onRemove: (List<String>) -> Unit,
+) {
+    var selected by remember(favorites) { mutableStateOf(emptySet<String>()) }
+    val allSelected = favorites.isNotEmpty() && selected.size == favorites.size
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("管理收藏", style = MaterialTheme.typography.titleLarge)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        selected = if (allSelected) emptySet() else favorites.mapTo(HashSet()) { it.name }
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = allSelected, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
+                Text("全选", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (favorites.isEmpty()) {
+                Text(
+                    "暂无收藏",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                ) {
+                    items(favorites, key = { it.name }) { forum ->
+                        val checked = forum.name in selected
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    selected = if (checked) selected - forum.name else selected + forum.name
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ForumAvatarCircle(forum.name, forum.avatarUrl, 36.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                displayForumName(forum.displayName),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Checkbox(checked = checked, onCheckedChange = null)
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = { onRemove(selected.toList()) },
+                enabled = selected.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("移除所选 (${selected.size})")
+            }
         }
     }
 }

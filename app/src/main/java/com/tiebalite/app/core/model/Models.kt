@@ -19,6 +19,7 @@ data class Forum(
     val memberCount: Int = 0,
     val threadCount: Int = 0,
     val introduction: String = "",
+    val isFollowed: Boolean = false,
 ) {
     val title: String get() = displayName.ifBlank { name }
 }
@@ -238,4 +239,20 @@ enum class ImageQuality(val label: String) {
     Smart("智能"),
     Saver("省流量"),
     Original("原图"),
+}
+
+enum class SignPace(
+    val label: String,
+    val minDelayMs: Long,
+    val maxDelayMs: Long,
+    val restEvery: Int,
+    val restMinMs: Long,
+    val restMaxMs: Long,
+) {
+    Fast("快速", 1000L, 3000L, 10, 6_000L, 12_000L),
+    Normal("标准", 2500L, 6000L, 6, 10_000L, 20_000L),
+    Safe("谨慎", 5000L, 12000L, 5, 20_000L, 40_000L);
+
+    val averageDelayMs: Long get() = (minDelayMs + maxDelayMs) / 2
+    val averageRestMs: Long get() = (restMinMs + restMaxMs) / 2
 }

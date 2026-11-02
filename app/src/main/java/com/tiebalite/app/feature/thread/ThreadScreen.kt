@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,11 +74,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.ContentBlocks
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.ShimmerBox
+import com.tiebalite.app.core.design.component.rememberScrollToTopState
+import com.tiebalite.app.core.design.component.tapToScrollToTop
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.formatTime
 import com.tiebalite.app.core.design.threadLink
@@ -111,6 +116,7 @@ fun ThreadScreen(
     val settings by app.container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle(initialValue = false)
     val listState = rememberLazyListState()
+    val scrollToTopState = rememberScrollToTopState()
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
@@ -175,6 +181,7 @@ fun ThreadScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
+                modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
@@ -182,8 +189,7 @@ fun ThreadScreen(
                 },
                 title = {
                     Text(
-                        state.page?.forum?.name?.let { com.tiebalite.app.core.design.displayForumName(it) }
-                            ?: "帖子详情",
+                        state.page?.thread?.title?.takeIf { it.isNotBlank() } ?: "帖子详情",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -220,36 +226,42 @@ fun ThreadScreen(
                 },
             )
         },
+        floatingActionButton = {
+            ScrollToTopFab(listState = listState, state = scrollToTopState)
+        },
         bottomBar = {
             if (settings.writesEnabled) {
                 Surface(tonalElevation = 3.dp) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = "",
-                            onValueChange = {},
-                            readOnly = true,
-                            singleLine = true,
-                            placeholder = { Text(if (account == null) "登录后参与回复" else "参与回复…") },
-                            modifier = Modifier.weight(1f).clickable {
-                                if (account == null) onLogin() else {
-                                    replyTarget = null
-                                    replyDialogVisible = true
-                                }
-                            },
-                        )
-                        IconButton(
-                            onClick = {
-                                if (account == null) onLogin() else {
-                                    replyTarget = null
-                                    replyDialogVisible = true
-                                }
-                            },
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Outlined.Send, contentDescription = "回复")
+                            OutlinedTextField(
+                                value = "",
+                                onValueChange = {},
+                                readOnly = true,
+                                singleLine = true,
+                                placeholder = { Text(if (account == null) "登录后参与回复" else "参与回复…") },
+                                modifier = Modifier.weight(1f).clickable {
+                                    if (account == null) onLogin() else {
+                                        replyTarget = null
+                                        replyDialogVisible = true
+                                    }
+                                },
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (account == null) onLogin() else {
+                                        replyTarget = null
+                                        replyDialogVisible = true
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Outlined.Send, contentDescription = "回复")
+                            }
                         }
                     }
                 }
@@ -258,7 +270,12 @@ fun ThreadScreen(
     ) { padding ->
         val page = state.page
         when {
-            state.showSkeleton -> ThreadSkeleton(Modifier.fillMaxSize().padding(padding))
+            state.showSkeleton -> {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                    ThreadSkeleton(Modifier.fillMaxSize().padding(horizontal = side))
+                }
+            }
             state.error != null && page == null -> {
                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     ErrorState(state.error.orEmpty(), onRetry = vm::refresh)
@@ -266,81 +283,84 @@ fun ThreadScreen(
             }
             page == null -> Unit
             else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.refreshing || state.loading) {
-                        item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    }
-                    item(key = "header") {
-                        ThreadHeader(
-                            page = page,
-                            onOpenForum = { onOpenForum(page.forum.name) },
-                        )
-                    }
-                    item(key = "controls") {
-                        ThreadControls(
-                            sort = state.sort,
-                            onlyThreadAuthor = state.onlyThreadAuthor,
-                            onSort = vm::setSort,
-                            onOnlyAuthor = vm::setOnlyThreadAuthor,
-                        )
-                    }
-                    val main = page.mainPost
-                    val posts = if (main != null) {
-                        listOf(main) + page.posts.filter { it.id != main.id }
-                    } else {
-                        page.posts
-                    }
-                    itemsIndexed(posts, key = { _, post -> post.id.toString() }) { _, post ->
-                        FloorCard(
-                            post = post,
-                            isOp = post.author.id == page.thread.author.id,
-                            interactionsEnabled = settings.interactionsEnabled && account != null,
-                            writesEnabled = settings.writesEnabled,
-                            liking = state.likingPostId == post.id,
-                            onLike = { vm.toggleLike(post) },
-                            onReply = {
-                                if (account == null) onLogin() else {
-                                    replyTarget = post
-                                    replyDialogVisible = true
-                                }
-                            },
-                            onOpenUser = { onOpenUser(post.author.id, post.author.resolvedName) },
-                            onOpenSubposts = {
-                                onOpenSubposts(threadId, post.id, page.forum.id, page.forum.name)
-                            },
-                            onOpenMedia = { images, index ->
-                                app.container.mediaViewer.open(images, index)
-                                onOpenMedia()
-                            },
-                            onBlockUser = { vm.blockUser(post.author.id) },
-                            onOpenLink = { url -> uriHandler.openUri(url) },
-                            onCopyPostLink = {
-                                clipboard.setText(AnnotatedString(threadLink(threadId)))
-                                scope.launch { snackbar.showSnackbar("链接已复制") }
-                            },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                    if (state.loadingMore) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                LoadingDots()
-                            }
+                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = side, end = side, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (state.refreshing || state.loading) {
+                            item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                         }
-                    } else if (!state.hasMore && posts.isNotEmpty()) {
-                        item {
-                            Text(
-                                "没有更多楼层了",
-                                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline,
-                                textAlign = TextAlign.Center,
+                        item(key = "header") {
+                            ThreadHeader(
+                                page = page,
+                                onOpenForum = { onOpenForum(page.forum.name) },
                             )
+                        }
+                        item(key = "controls") {
+                            ThreadControls(
+                                sort = state.sort,
+                                onlyThreadAuthor = state.onlyThreadAuthor,
+                                onSort = vm::setSort,
+                                onOnlyAuthor = vm::setOnlyThreadAuthor,
+                            )
+                        }
+                        val main = page.mainPost
+                        val posts = if (main != null) {
+                            listOf(main) + page.posts.filter { it.id != main.id }
+                        } else {
+                            page.posts
+                        }
+                        itemsIndexed(posts, key = { _, post -> post.id.toString() }) { _, post ->
+                            FloorCard(
+                                post = post,
+                                isOp = post.author.id == page.thread.author.id,
+                                interactionsEnabled = settings.interactionsEnabled && account != null,
+                                writesEnabled = settings.writesEnabled,
+                                liking = state.likingPostId == post.id,
+                                onLike = { vm.toggleLike(post) },
+                                onReply = {
+                                    if (account == null) onLogin() else {
+                                        replyTarget = post
+                                        replyDialogVisible = true
+                                    }
+                                },
+                                onOpenUser = { onOpenUser(post.author.id, post.author.resolvedName) },
+                                onOpenSubposts = {
+                                    onOpenSubposts(threadId, post.id, page.forum.id, page.forum.name)
+                                },
+                                onOpenMedia = { images, index ->
+                                    app.container.mediaViewer.open(images, index)
+                                    onOpenMedia()
+                                },
+                                onBlockUser = { vm.blockUser(post.author.id) },
+                                onOpenLink = { url -> uriHandler.openUri(url) },
+                                onCopyPostLink = {
+                                    clipboard.setText(AnnotatedString(threadLink(threadId)))
+                                    scope.launch { snackbar.showSnackbar("链接已复制") }
+                                },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                        if (state.loadingMore) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    LoadingDots()
+                                }
+                            }
+                        } else if (!state.hasMore && posts.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "没有更多楼层了",
+                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }

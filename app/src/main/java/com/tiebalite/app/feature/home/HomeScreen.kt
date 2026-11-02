@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,10 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,10 +52,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.SkeletonThreadCard
 import com.tiebalite.app.core.design.component.ThreadCard
+import com.tiebalite.app.core.design.component.rememberScrollToTopState
+import com.tiebalite.app.core.design.component.tapToScrollToTop
 import com.tiebalite.app.core.design.displayForumName
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.threadLink
@@ -66,56 +74,63 @@ private fun HotForumFeed(
     message: String?,
     onOpenForum: (String) -> Unit,
     onRetry: () -> Unit,
+    listState: LazyStaggeredGridState,
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (message != null) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                    Text("推荐流暂时不可用", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "当前网络下匿名推荐接口受限，先看看热门吧。登录后功能会更完整。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = onRetry) { Text("重试推荐流") }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+            state = listState,
+            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalItemSpacing = 10.dp,
+        ) {
+            if (message != null) {
+                item(span = StaggeredGridItemSpan.FullLine) {
+                    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                        Text("推荐流暂时不可用", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "网络请求失败或推荐接口暂时不可用，先看看热门吧。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onRetry) { Text("重试推荐流") }
+                    }
                 }
             }
-        }
-        item {
-            Text("热门吧", style = MaterialTheme.typography.titleMedium)
-        }
-        items(forums, key = { it.id }) { forum ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable { onOpenForum(forum.name) }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Text("热门吧", style = MaterialTheme.typography.titleMedium)
+            }
+            items(forums, key = { it.id }) { forum ->
+                Row(
                     Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable { onOpenForum(forum.name) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(forum.title.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(forum.title.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(forum.title, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${formatCount(forum.memberCount)} 热度",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text("进入", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(forum.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${formatCount(forum.memberCount)} 热度",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text("进入", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -133,7 +148,8 @@ fun HomeScreen(
     val app = LocalContext.current.applicationContext as TiebaApplication
     val vm: HomeViewModel = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyStaggeredGridState()
+    val scrollToTopState = rememberScrollToTopState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -150,6 +166,7 @@ fun HomeScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
+                modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
                 title = {
                     androidx.compose.foundation.layout.Column {
                         Text("贴吧 Lite", style = MaterialTheme.typography.titleLarge)
@@ -167,6 +184,9 @@ fun HomeScreen(
                 },
             )
         },
+        floatingActionButton = {
+            ScrollToTopFab(listState = listState, state = scrollToTopState)
+        },
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = state.refreshing,
@@ -175,11 +195,16 @@ fun HomeScreen(
         ) {
             when {
                 state.showSkeleton -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(4) { SkeletonThreadCard() }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                        LazyVerticalStaggeredGrid(
+                            columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalItemSpacing = 10.dp,
+                        ) {
+                            items(6) { SkeletonThreadCard() }
+                        }
                     }
                 }
                 state.threads.isEmpty() && state.hotForums.isNotEmpty() -> {
@@ -188,6 +213,7 @@ fun HomeScreen(
                         message = state.error,
                         onOpenForum = onOpenForum,
                         onRetry = vm::retry,
+                        listState = listState,
                     )
                 }
                 state.error != null && state.threads.isEmpty() -> {
@@ -204,45 +230,50 @@ fun HomeScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(12.dp, 10.dp, 12.dp, 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
-                            ThreadCard(
-                                thread = thread,
-                                modifier = Modifier.animateItem(),
-                                onClick = { onOpenThread(thread.id, thread.forumId) },
-                                onForumClick = onOpenForum,
-                                onUserClick = { onOpenUser(it, thread.author.resolvedName) },
-                                onImageClick = { images, index ->
-                                    app.container.mediaViewer.open(images, index)
-                                    onOpenMedia()
-                                },
-                                onBlockForum = { name -> vm.blockForum(name) },
-                                onBlockUser = { id -> vm.blockUser(id) },
-                                onCopyLink = {
-                                    clipboard.setText(AnnotatedString(threadLink(thread.id)))
-                                    scope.launch { snackbar.showSnackbar("链接已复制") }
-                                },
-                            )
-                        }
-                        if (state.loadingMore) {
-                            item {
-                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                    LoadingDots()
-                                }
-                            }
-                        } else if (!state.hasMore) {
-                            item {
-                                Text(
-                                    "没有更多了",
-                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                        LazyVerticalStaggeredGrid(
+                            columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+                            state = listState,
+                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalItemSpacing = 10.dp,
+                        ) {
+                            itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
+                                ThreadCard(
+                                    thread = thread,
+                                    modifier = Modifier.animateItem(),
+                                    onClick = { onOpenThread(thread.id, thread.forumId) },
+                                    onForumClick = onOpenForum,
+                                    onUserClick = { onOpenUser(it, thread.author.resolvedName) },
+                                    onImageClick = { images, index ->
+                                        app.container.mediaViewer.open(images, index)
+                                        onOpenMedia()
+                                    },
+                                    onBlockForum = { name -> vm.blockForum(name) },
+                                    onBlockUser = { id -> vm.blockUser(id) },
+                                    onCopyLink = {
+                                        clipboard.setText(AnnotatedString(threadLink(thread.id)))
+                                        scope.launch { snackbar.showSnackbar("链接已复制") }
+                                    },
                                 )
+                            }
+                            if (state.loadingMore) {
+                                item(span = StaggeredGridItemSpan.FullLine) {
+                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                        LoadingDots()
+                                    }
+                                }
+                            } else if (!state.hasMore) {
+                                item(span = StaggeredGridItemSpan.FullLine) {
+                                    Text(
+                                        "没有更多了",
+                                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
                             }
                         }
                     }

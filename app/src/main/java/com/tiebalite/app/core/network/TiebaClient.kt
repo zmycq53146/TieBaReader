@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import com.tiebalite.app.core.model.Account
+import com.tiebalite.app.core.model.Forum
 import com.tiebalite.app.core.model.ForumPage
 import com.tiebalite.app.core.model.ForumThreadCategory
 import com.tiebalite.app.core.model.MessageItem
@@ -43,7 +44,7 @@ class TiebaClient(
             val request = requestBuilder.protobufRequest(
                 path = "/c/f/excellent/personalized",
                 query = mapOf("cmd" to "309264"),
-                message = protoFactory.personalized(account, page),
+                message = protoFactory.personalized(account, page, loadType = if (page <= 1) 1 else 2),
                 account = account,
                 includeStoken = false,
             )
@@ -54,7 +55,7 @@ class TiebaClient(
         val fields = buildMap {
             putAll(requestBuilder.device.miniFields())
             put("_client_version", "8.0.8.0")
-            put("load_type", "0")
+            put("load_type", if (page <= 1) "1" else "2")
             put("pn", page.coerceAtLeast(1).toString())
             put("need_tags", "0")
             put("page_thread_count", "15")
@@ -118,6 +119,23 @@ class TiebaClient(
             userAgent = "bdtb for Android ${TiebaClientVersion.MINI}",
         )
         return TiebaJsonMapper.forum(sendText(request), name, page)
+    }
+
+    suspend fun forumInfo(account: Account?, forumName: String): Forum {
+        val name = forumName.trim().removeSuffix("吧")
+        if (name.isBlank()) throw TiebaException.Decode(IllegalArgumentException("吧名不能为空"))
+        val fields = buildMap {
+            put("kw", name)
+            put("_client_version", TiebaClientVersion.V12)
+            put("_client_type", "2")
+            put("cuid", requestBuilder.device.clientId)
+            put("cuid_galaxy2", requestBuilder.device.clientId)
+            account?.bduss?.takeIf { it.isNotBlank() }?.let { put("BDUSS", it) }
+            account?.stoken?.takeIf { it.isNotBlank() }?.let { put("stoken", it) }
+            put("timestamp", System.currentTimeMillis().toString())
+        }
+        val request = requestBuilder.formRequest("/c/f/frs/frsBottom", fields)
+        return TiebaJsonMapper.forumInfo(sendText(request), name)
     }
 
     suspend fun thread(
@@ -253,11 +271,7 @@ class TiebaClient(
     ): SearchPage<SearchThreadResult> {
         val word = keyword.trim()
         if (word.isBlank()) return SearchPage(emptyList())
-        val referer = if (forumName.isNullOrBlank()) {
-            "https://tieba.baidu.com/mo/q/hybrid/search?keyword=$word"
-        } else {
-            "https://tieba.baidu.com/mo/q/hybrid-usergrow-search/searchGlobal?entryPage=frs&forumName=$forumName"
-        }
+        val referer = searchReferer(word, forumName)
         val query = buildMap {
             put("word", word)
             put("pn", page.coerceAtLeast(1).toString())
@@ -275,23 +289,37 @@ class TiebaClient(
     }
 
     suspend fun searchForums(keyword: String, page: Int): SearchPage<SearchForumResult> {
+        val word = keyword.trim()
         val request = requestBuilder.getRequest(
             TiebaHosts.WEB,
             "/mo/q/search/forum",
-            mapOf("word" to keyword.trim(), "pn" to page.coerceAtLeast(1).toString()),
-            "https://tieba.baidu.com/mo/q/hybrid/search?keyword=${keyword.trim()}",
+            mapOf("word" to word, "pn" to page.coerceAtLeast(1).toString()),
+            searchReferer(word),
         )
         return TiebaJsonMapper.searchForums(sendText(request))
     }
 
     suspend fun searchUsers(keyword: String): SearchPage<SearchUserResult> {
+        val word = keyword.trim().trimStart('@')
         val request = requestBuilder.getRequest(
             TiebaHosts.WEB,
             "/mo/q/search/user",
-            mapOf("word" to keyword.trim().trimStart('@'), "_client_version" to "8.0.8.0", "cuid_gid" to ""),
-            "https://tieba.baidu.com/mo/q/hybrid/search?keyword=${keyword.trim()}",
+            mapOf("word" to word, "_client_version" to "8.0.8.0", "cuid_gid" to ""),
+            searchReferer(word),
         )
         return TiebaJsonMapper.searchUsers(sendText(request))
+    }
+
+    private fun searchReferer(keyword: String, forumName: String? = null): String {
+        val builder = TiebaHosts.WEB.newBuilder()
+        if (forumName.isNullOrBlank()) {
+            builder.encodedPath("/mo/q/hybrid/search").addQueryParameter("keyword", keyword)
+        } else {
+            builder.encodedPath("/mo/q/hybrid-usergrow-search/searchGlobal")
+                .addQueryParameter("entryPage", "frs")
+                .addQueryParameter("forumName", forumName)
+        }
+        return builder.build().toString()
     }
 
     suspend fun userProfile(account: Account?, user: UserSummary): UserProfile {
@@ -442,6 +470,32 @@ class TiebaClient(
         }
         val request = requestBuilder.formRequest("/c/c/agree/opAgree", fields)
         validateOperation(sendText(request))
+    }
+
+    suspend fun followForum(account: Account, forumId: Long, follow: Boolean): Unit {
+        if (forumId <= 0) throw TiebaException.Api(-1, "未获取到贴吧信息，请稍后重试")
+        val tbs = account.tbs.ifBlank { fetchTbs(account) }
+        if (tbs.isBlank()) throw TiebaException.Api(-1, "未获取到关注校验信息，请重新登录")
+        val fields = buildMap {
+            put("BDUSS", account.bduss)
+            put("fid", forumId.toString())
+            put("tbs", tbs)
+            put("_client_version", TiebaClientVersion.V12)
+            account.stoken.takeIf { it.isNotBlank() }?.let { put("stoken", it) }
+            put("timestamp", System.currentTimeMillis().toString())
+        }
+        val request = requestBuilder.formRequest(
+            path = if (follow) "/c/c/forum/like" else "/c/c/forum/unfavolike",
+            fields = fields,
+        )
+        val root = json(sendText(request))
+        TiebaResponseValidator.validate(
+            root.optInt("error_code", root.optInt("no", 0)),
+            root.optString("error_msg").ifBlank { root.optString("error") },
+        )
+        root.optJSONObject("error")?.let { error ->
+            TiebaResponseValidator.validate(error.optInt("errno", 0), error.optString("errmsg"))
+        }
     }
 
     suspend fun signForum(account: Account, forumId: Long, forumName: String): Unit {

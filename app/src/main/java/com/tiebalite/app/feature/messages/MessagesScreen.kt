@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Login
@@ -43,6 +44,9 @@ import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.EmptyState
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ScrollToTopFab
+import com.tiebalite.app.core.design.component.rememberScrollToTopState
+import com.tiebalite.app.core.design.component.tapToScrollToTop
 import com.tiebalite.app.core.design.formatTime
 import com.tiebalite.app.core.model.MessageItem
 import com.tiebalite.app.core.model.UserSummary
@@ -58,10 +62,13 @@ fun MessagesScreen(
     val vm: MessagesViewModel = appViewModel { MessagesViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val scrollToTopState = rememberScrollToTopState()
 
     Scaffold(
         topBar = {
             TopAppBar(
+                modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
                 title = { Text("消息") },
                 actions = {
                     if (account != null) {
@@ -71,6 +78,9 @@ fun MessagesScreen(
                     }
                 },
             )
+        },
+        floatingActionButton = {
+            ScrollToTopFab(listState = listState, state = scrollToTopState)
         },
     ) { padding ->
         if (account == null) {
@@ -121,6 +131,7 @@ fun MessagesScreen(
                         )
                     }
                     else -> LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

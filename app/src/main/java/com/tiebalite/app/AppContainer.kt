@@ -5,9 +5,12 @@ import androidx.room.Room
 import com.tiebalite.app.core.data.AccountStore
 import com.tiebalite.app.core.data.BlockRepository
 import com.tiebalite.app.core.data.FavoriteRepository
+import com.tiebalite.app.core.data.ForumLocalRepository
 import com.tiebalite.app.core.data.HistoryRepository
+import com.tiebalite.app.core.data.MIGRATION_1_2
 import com.tiebalite.app.core.data.SearchHistoryStore
 import com.tiebalite.app.core.data.SettingsStore
+import com.tiebalite.app.core.data.SignStore
 import com.tiebalite.app.core.data.TiebaDatabase
 import com.tiebalite.app.core.network.TiebaClient
 import com.tiebalite.app.core.network.TiebaRequestBuilder
@@ -24,13 +27,19 @@ class AppContainer(context: Context) {
     val settings by lazy { SettingsStore(appContext) }
     val accountStore by lazy { AccountStore(appContext) }
     val searchHistory by lazy { SearchHistoryStore(appContext) }
+    val signStore by lazy { SignStore(appContext) }
 
     private val database by lazy {
-        Room.databaseBuilder(appContext, TiebaDatabase::class.java, "tieba-lite.db").build()
+        Room.databaseBuilder(appContext, TiebaDatabase::class.java, "tieba-lite.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
     }
 
     val historyRepository by lazy { HistoryRepository(database.historyDao()) }
     val favoriteRepository by lazy { FavoriteRepository(database.favoriteDao()) }
     val blockRepository by lazy { BlockRepository(database.blockDao()) }
+    val forumLocalRepository by lazy {
+        ForumLocalRepository(database.recentForumDao(), database.favoriteForumDao())
+    }
     val mediaViewer by lazy { MediaViewerController() }
 }

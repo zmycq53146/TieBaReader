@@ -117,6 +117,7 @@ fun ThreadCard(
                 if (thread.images.isNotEmpty()) {
                     MediaGrid(
                         images = thread.images,
+                        maxCellHeight = com.tiebalite.app.core.design.Adaptive.FeedImageMaxHeight,
                         onImageClick = { index -> onImageClick(thread.images, index) },
                     )
                 }

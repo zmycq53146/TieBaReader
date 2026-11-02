@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,7 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.LoadingDots
@@ -86,7 +92,7 @@ fun SearchScreen(
         SearchViewModel(it, initialForum)
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyStaggeredGridState()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var history by remember { mutableStateOf(app.container.searchHistory.history()) }
@@ -181,52 +187,63 @@ fun SearchScreen(
                         )
                     }
                     state.tab == SearchTab.Threads -> {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(state.threads, key = { it.thread.id }) { item ->
-                                ThreadCard(
-                                    thread = item.thread,
-                                    modifier = Modifier.animateItem(),
-                                    onClick = { onOpenThread(item.thread.id, item.thread.forumId) },
-                                    onForumClick = onOpenForum,
-                                    onUserClick = { onOpenUser(it, item.thread.author.resolvedName) },
-                                    onImageClick = { images, index ->
-                                        app.container.mediaViewer.open(images, index)
-                                        onOpenMedia()
-                                    },
-                                )
-                            }
-                            if (state.loadingMore) {
-                                item {
-                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                        LoadingDots()
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                            LazyVerticalStaggeredGrid(
+                                columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+                                state = listState,
+                                contentPadding = PaddingValues(side, 10.dp, side, 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalItemSpacing = 10.dp,
+                            ) {
+                                staggeredItems(state.threads, key = { it.thread.id }) { item ->
+                                    ThreadCard(
+                                        thread = item.thread,
+                                        modifier = Modifier.animateItem(),
+                                        onClick = { onOpenThread(item.thread.id, item.thread.forumId) },
+                                        onForumClick = onOpenForum,
+                                        onUserClick = { onOpenUser(it, item.thread.author.resolvedName) },
+                                        onImageClick = { images, index ->
+                                            app.container.mediaViewer.open(images, index)
+                                            onOpenMedia()
+                                        },
+                                    )
+                                }
+                                if (state.loadingMore) {
+                                    item(span = StaggeredGridItemSpan.FullLine) {
+                                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                            LoadingDots()
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     state.tab == SearchTab.Forums -> {
-                        LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(state.forums, key = { it.forum.id }) { item ->
-                                ForumResultCard(item, onClick = { onOpenForum(item.forum.name) })
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                            LazyColumn(
+                                contentPadding = PaddingValues(side, 10.dp, side, 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(state.forums, key = { it.forum.id }) { item ->
+                                    ForumResultCard(item, onClick = { onOpenForum(item.forum.name) })
+                                }
                             }
                         }
                     }
                     else -> {
-                        LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(state.users, key = { it.user.id }) { item ->
-                                UserResultCard(item, onClick = {
-                                    onOpenUser(item.user.id, item.user.resolvedName)
-                                })
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                            LazyColumn(
+                                contentPadding = PaddingValues(side, 10.dp, side, 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(state.users, key = { it.user.id }) { item ->
+                                    UserResultCard(item, onClick = {
+                                        onOpenUser(item.user.id, item.user.resolvedName)
+                                    })
+                                }
                             }
                         }
                     }
