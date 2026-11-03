@@ -199,7 +199,6 @@ fun SearchScreen(
                                 staggeredItems(state.threads, key = { it.thread.id }) { item ->
                                     ThreadCard(
                                         thread = item.thread,
-                                        modifier = Modifier.animateItem(),
                                         onClick = { onOpenThread(item.thread.id, item.thread.forumId) },
                                         onForumClick = onOpenForum,
                                         onUserClick = { onOpenUser(it, item.thread.author.resolvedName) },

@@ -26,6 +26,7 @@ data class AppSettings(
     val hapticsEnabled: Boolean = true,
     val dataSaver: Boolean = false,
     val autoLoadOriginal: Boolean = false,
+    val imageWatermarkEnabled: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -43,6 +44,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setHapticsEnabled(enabled: Boolean) = edit(KEY_HAPTICS, enabled)
     suspend fun setDataSaver(enabled: Boolean) = edit(KEY_DATA_SAVER, enabled)
     suspend fun setAutoLoadOriginal(enabled: Boolean) = edit(KEY_AUTO_LOAD_ORIGINAL, enabled)
+    suspend fun setImageWatermarkEnabled(enabled: Boolean) = edit(KEY_IMAGE_WATERMARK, enabled)
 
     private suspend fun <T> edit(key: Preferences.Key<T>, value: T) {
         context.settingsDataStore.edit { it[key] = value }
@@ -59,6 +61,7 @@ class SettingsStore(private val context: Context) {
         hapticsEnabled = this[KEY_HAPTICS] ?: true,
         dataSaver = this[KEY_DATA_SAVER] ?: false,
         autoLoadOriginal = this[KEY_AUTO_LOAD_ORIGINAL] ?: false,
+        imageWatermarkEnabled = this[KEY_IMAGE_WATERMARK] ?: false,
     )
 
     private inline fun <reified T : Enum<T>> enumOr(value: String?, fallback: T): T =
@@ -75,5 +78,6 @@ class SettingsStore(private val context: Context) {
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
         val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
         val KEY_AUTO_LOAD_ORIGINAL = booleanPreferencesKey("auto_load_original")
+        val KEY_IMAGE_WATERMARK = booleanPreferencesKey("image_watermark_enabled")
     }
 }

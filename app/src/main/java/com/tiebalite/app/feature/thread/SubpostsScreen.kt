@@ -20,21 +20,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,12 +56,17 @@ import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
 import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
+import com.tiebalite.app.core.design.component.ComposerTrigger
 import com.tiebalite.app.core.design.component.ContentBlocks
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.FloorSeparator
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ReplyComposerSheet
+import com.tiebalite.app.core.design.component.ReplyComposerTarget
 import com.tiebalite.app.core.design.component.ToolRail
 import com.tiebalite.app.core.design.component.ToolRailButton
+import com.tiebalite.app.core.design.component.subpostReplyTarget
+import com.tiebalite.app.core.design.contentPreviewText
 import com.tiebalite.app.core.design.formatTime
 import com.tiebalite.app.core.model.Post
 import com.tiebalite.app.core.model.Subpost
@@ -93,8 +97,22 @@ fun SubpostsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    var dialog by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
+    var composerVisible by remember { mutableStateOf(false) }
+    var replySubpost by remember { mutableStateOf<Subpost?>(null) }
+    var scrollToBottom by remember { mutableStateOf(false) }
+    val openReply: (Subpost?) -> Unit = { target ->
+        when {
+            !settings.writesEnabled -> Unit
+            account == null -> scope.launch {
+                val result = snackbar.showSnackbar("登录后才能回复", actionLabel = "去登录")
+                if (result == SnackbarResult.ActionPerformed) onLogin()
+            }
+            else -> {
+                replySubpost = target
+                composerVisible = true
+            }
+        }
+    }
 
     LaunchedEffect(listState, state.page) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -110,34 +128,44 @@ fun SubpostsScreen(
             vm.consumeMessage()
         }
     }
+    LaunchedEffect(state.page) {
+        val loaded = state.page
+        if (scrollToBottom && loaded != null) {
+            if (loaded.subposts.isNotEmpty()) {
+                listState.animateScrollToItem(loaded.subposts.size)
+            }
+            scrollToBottom = false
+        }
+    }
 
-    if (dialog) {
-        AlertDialog(
-            onDismissRequest = { if (!state.replySending) dialog = false },
-            title = { Text("回复楼中楼") },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    minLines = 4,
-                    placeholder = { Text("说点什么…") },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = text.isNotBlank() && !state.replySending,
-                    onClick = {
-                        scope.launch {
-                            vm.reply(text.trim()).onSuccess {
-                                dialog = false
-                                text = ""
-                            }
-                        }
-                    },
-                ) { Text(if (state.replySending) "发送中" else "发送") }
-            },
-            dismissButton = {
-                TextButton(onClick = { dialog = false }, enabled = !state.replySending) { Text("取消") }
+    val page = state.page
+    if (composerVisible && page != null) {
+        val composerTarget = replySubpost?.let { subpost ->
+            subpostReplyTarget(
+                parentFloor = page.parentPost.floor,
+                author = subpost.author.resolvedName,
+                quoteText = subpost.blocks.contentPreviewText(),
+            )
+        } ?: ReplyComposerTarget(
+            title = "回复层主 @${page.parentPost.author.resolvedName}",
+            hint = "将作为 ${page.parentPost.floor} 楼的楼中楼显示",
+            quoteAuthor = page.parentPost.author.resolvedName,
+            quoteText = page.parentPost.blocks.contentPreviewText().ifBlank { "该楼层暂无可见内容" },
+            allowImages = false,
+        )
+        ReplyComposerSheet(
+            target = composerTarget,
+            placeholder = replySubpost?.let { "回复 @${it.author.resolvedName}…" } ?: "回复层主…",
+            sending = state.replySending,
+            progressText = null,
+            onDismiss = { if (!state.replySending) composerVisible = false },
+            onSend = { content, _ ->
+                scope.launch {
+                    vm.reply(content, replySubpost).onSuccess {
+                        composerVisible = false
+                        scrollToBottom = true
+                    }
+                }
             },
         )
     }
@@ -173,18 +201,13 @@ fun SubpostsScreen(
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OutlinedTextField(
-                                value = "",
-                                onValueChange = {},
-                                readOnly = true,
-                                singleLine = true,
-                                placeholder = { Text(if (account == null) "登录后参与回复" else "回复楼中楼…") },
+                            ComposerTrigger(
+                                placeholder = if (account == null) "登录后回复层主" else "回复层主…",
+                                onClick = { openReply(null) },
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = {
-                                if (account == null) onLogin() else dialog = true
-                            }) {
-                                Icon(Icons.Outlined.Send, contentDescription = "回复")
+                            IconButton(onClick = { openReply(null) }) {
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "回复层主")
                             }
                         }
                     }
@@ -201,11 +224,9 @@ fun SubpostsScreen(
                         )
                         if (settings.writesEnabled) {
                             ToolRailButton(
-                                icon = Icons.Outlined.Send,
-                                label = "回复",
-                                onClick = {
-                                    if (account == null) onLogin() else dialog = true
-                                },
+                                icon = Icons.AutoMirrored.Outlined.Send,
+                                label = "回复层主",
+                                onClick = { openReply(null) },
                             )
                         }
                     }
@@ -240,6 +261,7 @@ fun SubpostsScreen(
                                     subposts = page.subposts,
                                     listState = listState,
                                     loadingMore = state.loadingMore,
+                                    writesEnabled = settings.writesEnabled,
                                     mediaMaxHeight = mediaMaxHeight,
                                     contentPadding = PaddingValues(
                                         start = side,
@@ -247,6 +269,7 @@ fun SubpostsScreen(
                                         top = 10.dp,
                                         bottom = 24.dp,
                                     ),
+                                    onReply = openReply,
                                     onOpenMedia = openMedia,
                                     onOpenUser = onOpenUser,
                                     onOpenLink = openLink,
@@ -254,7 +277,9 @@ fun SubpostsScreen(
                                     parent = {
                                         ParentPostCard(
                                             post = page.parentPost,
+                                            writesEnabled = settings.writesEnabled,
                                             mediaMaxHeight = mediaMaxHeight,
+                                            onReply = { openReply(null) },
                                             onOpenMedia = openMedia,
                                             onOpenUser = onOpenUser,
                                             onOpenLink = openLink,
@@ -275,8 +300,10 @@ private fun SubpostList(
     subposts: List<Subpost>,
     listState: LazyListState,
     loadingMore: Boolean,
+    writesEnabled: Boolean,
     mediaMaxHeight: Dp,
     contentPadding: PaddingValues,
+    onReply: (Subpost?) -> Unit,
     onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenLink: (String) -> Unit,
@@ -304,11 +331,35 @@ private fun SubpostList(
                 }
                 SubpostCard(
                     subpost = subpost,
+                    writesEnabled = writesEnabled,
                     mediaMaxHeight = mediaMaxHeight,
+                    onReply = { onReply(subpost) },
                     onOpenMedia = onOpenMedia,
                     onOpenUser = onOpenUser,
                     onOpenLink = onOpenLink,
                 )
+            }
+        }
+        if (!loadingMore && subposts.isEmpty()) {
+            item(key = "empty") {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("还没有楼中楼", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "来抢占第一条回复吧",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (writesEnabled) {
+                        Spacer(Modifier.height(14.dp))
+                        FilledTonalButton(onClick = { onReply(null) }) {
+                            Text("回复层主")
+                        }
+                    }
+                }
             }
         }
         if (loadingMore) {
@@ -324,13 +375,17 @@ private fun SubpostList(
 @Composable
 private fun ParentPostCard(
     post: Post,
+    writesEnabled: Boolean,
     mediaMaxHeight: Dp,
+    onReply: () -> Unit,
     onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = writesEnabled, onClick = onReply),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
     ) {
@@ -351,14 +406,22 @@ private fun ParentPostCard(
                 )
             }
             Spacer(Modifier.padding(top = 8.dp))
-            ContentBlocks(
-                blocks = post.blocks,
-                onImageClick = onOpenMedia,
-                onUserClick = { onOpenUser(it, "") },
-                onOpenLink = onOpenLink,
-                onVideoClick = onOpenLink,
-                mediaMaxHeight = mediaMaxHeight,
-            )
+            if (post.blocks.isEmpty()) {
+                Text(
+                    "此楼层暂无可见内容，可能已被系统折叠",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ContentBlocks(
+                    blocks = post.blocks,
+                    onImageClick = onOpenMedia,
+                    onUserClick = { onOpenUser(it, "") },
+                    onOpenLink = onOpenLink,
+                    onVideoClick = onOpenLink,
+                    mediaMaxHeight = mediaMaxHeight,
+                )
+            }
         }
     }
 }
@@ -366,14 +429,18 @@ private fun ParentPostCard(
 @Composable
 private fun SubpostCard(
     subpost: Subpost,
+    writesEnabled: Boolean,
     mediaMaxHeight: Dp,
+    onReply: () -> Unit,
     onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = writesEnabled, onClick = onReply),
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -396,14 +463,22 @@ private fun SubpostCard(
                 )
             }
             Spacer(Modifier.padding(top = 7.dp))
-            ContentBlocks(
-                blocks = subpost.blocks,
-                onImageClick = onOpenMedia,
-                onUserClick = { onOpenUser(it, "") },
-                onOpenLink = onOpenLink,
-                onVideoClick = onOpenLink,
-                mediaMaxHeight = mediaMaxHeight,
-            )
+            if (subpost.blocks.isEmpty()) {
+                Text(
+                    "此楼中楼暂无可见内容",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ContentBlocks(
+                    blocks = subpost.blocks,
+                    onImageClick = onOpenMedia,
+                    onUserClick = { onOpenUser(it, "") },
+                    onOpenLink = onOpenLink,
+                    onVideoClick = onOpenLink,
+                    mediaMaxHeight = mediaMaxHeight,
+                )
+            }
         }
     }
 }

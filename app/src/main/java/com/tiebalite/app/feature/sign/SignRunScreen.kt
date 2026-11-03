@@ -346,15 +346,15 @@ private fun StatusLine(state: SignRunUiState) {
         )
     } else {
         AnimatedContent(
-            targetState = statusKey(state),
+            targetState = text,
             transitionSpec = {
                 (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
                     fadeOut(tween(140))
             },
             label = "statusLine",
-        ) {
+        ) { line ->
             Text(
-                text,
+                line,
                 style = MaterialTheme.typography.bodySmall,
                 color = color,
                 maxLines = 1,
@@ -601,17 +601,6 @@ private fun RunBottomBar(
             }
         }
     }
-}
-
-private fun statusKey(state: SignRunUiState): String = when (state.phase) {
-    SignPhase.LOADING -> "loading"
-    SignPhase.PAUSED -> "paused"
-    SignPhase.SIGNING -> when {
-        state.nextDelaySeconds > 0 -> "cooldown"
-        state.currentName != null -> "signing"
-        else -> "preparing"
-    }
-    SignPhase.DONE -> if (state.failedCount > 0) "done-failed" else "done-ok"
 }
 
 private fun statusLine(state: SignRunUiState): String = when (state.phase) {

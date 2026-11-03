@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,17 +28,14 @@ class FollowViewModel(private val app: TiebaApplication) : ViewModel() {
 
     val recentForums: StateFlow<List<RecentForumEntity>> = app.container.forumLocalRepository.recent.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
+        SharingStarted.Eagerly,
         emptyList(),
     )
     val favorites: StateFlow<List<FavoriteForumEntity>> = app.container.forumLocalRepository.favorites.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
+        SharingStarted.Eagerly,
         emptyList(),
     )
-    val favoriteNames: StateFlow<Set<String>> = favorites
-        .map { entries -> entries.mapTo(HashSet()) { it.name } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     init {
         viewModelScope.launch {

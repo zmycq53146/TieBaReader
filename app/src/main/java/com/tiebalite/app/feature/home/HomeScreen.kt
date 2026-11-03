@@ -77,13 +77,13 @@ private fun HotForumFeed(
     listState: LazyStaggeredGridState,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
+        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 6.dp)
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
             state = listState,
-            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalItemSpacing = 3.dp,
+            contentPadding = PaddingValues(side, 5.dp, side, 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalItemSpacing = 5.dp,
         ) {
             if (message != null) {
                 item(span = StaggeredGridItemSpan.FullLine) {
@@ -155,10 +155,14 @@ fun HomeScreen(
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(listState, state.threads.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+        snapshotFlow {
+            listState.isScrollInProgress to (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)
+        }
             .distinctUntilChanged()
-            .collect { last ->
-                if (state.threads.isNotEmpty() && last >= state.threads.lastIndex - 1) vm.loadMore()
+            .collect { (scrolling, last) ->
+                if (scrolling && state.threads.isNotEmpty() && last >= state.threads.lastIndex - 1) {
+                    vm.loadMore()
+                }
             }
     }
 
@@ -196,12 +200,12 @@ fun HomeScreen(
             when {
                 state.showSkeleton -> {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 6.dp)
                         LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
-                            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalItemSpacing = 3.dp,
+                            contentPadding = PaddingValues(side, 5.dp, side, 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalItemSpacing = 5.dp,
                         ) {
                             items(6) { SkeletonThreadCard() }
                         }
@@ -231,18 +235,17 @@ fun HomeScreen(
                 }
                 else -> {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 6.dp)
                         LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
                             state = listState,
-                            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalItemSpacing = 3.dp,
+                            contentPadding = PaddingValues(side, 5.dp, side, 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalItemSpacing = 5.dp,
                         ) {
                             itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
                                 ThreadCard(
                                     thread = thread,
-                                    modifier = Modifier.animateItem(),
                                     onClick = { onOpenThread(thread.id, thread.forumId) },
                                     onForumClick = onOpenForum,
                                     onUserClick = { onOpenUser(it, thread.author.resolvedName) },

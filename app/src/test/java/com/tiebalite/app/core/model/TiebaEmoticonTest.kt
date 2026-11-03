@@ -67,6 +67,18 @@ class TiebaEmoticonTest {
     }
 
     @Test
+    fun buildsComposerInsertionText() {
+        assertEquals("#(滑稽)", TiebaEmoticon.insertionText("滑稽"))
+    }
+
+    @Test
+    fun exposesPickerItemsWithImageUrls() {
+        val item = TiebaEmoticon.pickerItems.first { it.name == "滑稽" }
+
+        assertEquals("https://tb2.bdstatic.com/tb/editor/images/client/image_emoticon25.png", item.imageUrl)
+    }
+
+    @Test
     fun fallsBackToPlainText() {
         val emoticon = ContentBlock.Emoticon(code = "unknown_code", name = "未知")
 

@@ -30,4 +30,6 @@ class SettingsViewModel(private val app: TiebaApplication) : ViewModel() {
     fun setDataSaver(enabled: Boolean) = viewModelScope.launch { app.container.settings.setDataSaver(enabled) }
     fun setAutoLoadOriginal(enabled: Boolean) =
         viewModelScope.launch { app.container.settings.setAutoLoadOriginal(enabled) }
+    fun setImageWatermark(enabled: Boolean) =
+        viewModelScope.launch { app.container.settings.setImageWatermarkEnabled(enabled) }
 }

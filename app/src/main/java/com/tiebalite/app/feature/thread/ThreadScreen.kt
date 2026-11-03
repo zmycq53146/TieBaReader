@@ -1,8 +1,16 @@
 package com.tiebalite.app.feature.thread
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,16 +33,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUpOffAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,13 +49,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -65,6 +71,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -73,33 +83,42 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
 import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
+import com.tiebalite.app.core.design.component.ComposerTrigger
 import com.tiebalite.app.core.design.component.ContentBlocks
+import com.tiebalite.app.core.design.component.EmoticonImage
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.FloorSeparator
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ReplyComposerSheet
 import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.ShimmerBox
 import com.tiebalite.app.core.design.component.ToolRail
 import com.tiebalite.app.core.design.component.ToolRailButton
+import com.tiebalite.app.core.design.component.floorReplyTarget
+import com.tiebalite.app.core.design.component.newFloorTarget
 import com.tiebalite.app.core.design.component.rememberScrollToTopState
 import com.tiebalite.app.core.design.component.tapToScrollToTop
+import com.tiebalite.app.core.design.contentPreviewText
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.formatTime
+import com.tiebalite.app.core.design.theme.LocalAnimationLevel
 import com.tiebalite.app.core.design.theme.LocalHapticsEnabled
 import com.tiebalite.app.core.design.threadLink
+import com.tiebalite.app.core.model.ContentBlock
 import com.tiebalite.app.core.model.ImageContent
 import com.tiebalite.app.core.model.Post
 import com.tiebalite.app.core.model.ThreadPage
+import com.tiebalite.app.core.model.TiebaEmoticon
 import com.tiebalite.app.core.model.ThreadReplySort
 import com.tiebalite.app.navigation.appViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -133,9 +152,21 @@ fun ThreadScreen(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var menuExpanded by remember { mutableStateOf(false) }
-    var replyTarget by remember { mutableStateOf<Post?>(null) }
-    var replyDialogVisible by remember { mutableStateOf(false) }
-    var replyText by remember { mutableStateOf("") }
+    var replyPost by remember { mutableStateOf<Post?>(null) }
+    var replySheetVisible by remember { mutableStateOf(false) }
+    val openReply: (Post?) -> Unit = { post ->
+        when {
+            !settings.writesEnabled -> Unit
+            account == null -> scope.launch {
+                val result = snackbar.showSnackbar("登录后才能回复", actionLabel = "去登录")
+                if (result == SnackbarResult.ActionPerformed) onLogin()
+            }
+            else -> {
+                replyPost = post
+                replySheetVisible = true
+            }
+        }
+    }
 
     LaunchedEffect(listState, state.page) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -152,37 +183,31 @@ fun ThreadScreen(
         }
     }
 
-    if (replyDialogVisible) {
-        AlertDialog(
-            onDismissRequest = { if (!state.replySending) replyDialogVisible = false },
-            title = { Text(replyTarget?.let { "${it.floor}楼" } ?: "回复帖子") },
-            text = {
-                OutlinedTextField(
-                    value = replyText,
-                    onValueChange = { replyText = it },
-                    minLines = 4,
-                    placeholder = { Text("说点什么…") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = replyText.isNotBlank() && !state.replySending,
-                    onClick = {
-                        scope.launch {
-                            vm.submitReply(replyText.trim(), replyTarget?.id).onSuccess {
-                                replyDialogVisible = false
-                                replyText = ""
-                            }
-                        }
-                    },
-                ) {
-                    Text(if (state.replySending) "发送中" else "发送")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { replyDialogVisible = false }, enabled = !state.replySending) {
-                    Text("取消")
+    if (replySheetVisible) {
+        val target = replyPost
+        val composerTarget = target?.let { post ->
+            floorReplyTarget(
+                floor = post.floor,
+                author = post.author.resolvedName,
+                quoteText = post.blocks.contentPreviewText(),
+            )
+        } ?: newFloorTarget()
+        ReplyComposerSheet(
+            target = composerTarget,
+            placeholder = target?.let { "回复 @${it.author.resolvedName}…" } ?: "发一层楼…",
+            sending = state.replySending,
+            progressText = state.replyProgress,
+            onDismiss = { if (!state.replySending) replySheetVisible = false },
+            onSend = { text, imageUris ->
+                scope.launch {
+                    vm.submitReply(
+                        content = text,
+                        postId = target?.id,
+                        replyUid = target?.author?.id,
+                        imageUris = imageUris,
+                    ).onSuccess {
+                        replySheetVisible = false
+                    }
                 }
             },
         )
@@ -260,28 +285,13 @@ fun ThreadScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedTextField(
-                                value = "",
-                                onValueChange = {},
-                                readOnly = true,
-                                singleLine = true,
-                                placeholder = { Text(if (account == null) "登录后参与回复" else "参与回复…") },
-                                modifier = Modifier.weight(1f).clickable {
-                                    if (account == null) onLogin() else {
-                                        replyTarget = null
-                                        replyDialogVisible = true
-                                    }
-                                },
+                            ComposerTrigger(
+                                placeholder = if (account == null) "登录后发一层楼" else "发一层楼…",
+                                onClick = { openReply(null) },
+                                modifier = Modifier.weight(1f),
                             )
-                            IconButton(
-                                onClick = {
-                                    if (account == null) onLogin() else {
-                                        replyTarget = null
-                                        replyDialogVisible = true
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.Outlined.Send, contentDescription = "回复")
+                            IconButton(onClick = { openReply(null) }) {
+                                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "发一层楼")
                             }
                         }
                     }
@@ -357,14 +367,7 @@ fun ThreadScreen(
                                 }
                                 val interactionsEnabled = settings.interactionsEnabled && account != null
                                 val onLikePost: (Post) -> Unit = { vm.toggleLike(it) }
-                                val onReplyPost: (Post) -> Unit = { post ->
-                                    if (account == null) {
-                                        onLogin()
-                                    } else {
-                                        replyTarget = post
-                                        replyDialogVisible = true
-                                    }
-                                }
+                                val onReplyPost: (Post) -> Unit = { post -> openReply(post) }
                                 val onOpenUserPost: (Post) -> Unit = {
                                     onOpenUser(it.author.id, it.author.resolvedName)
                                 }
@@ -620,6 +623,7 @@ private fun ThreadFloorList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FloorCard(
     post: Post,
@@ -640,33 +644,76 @@ private fun FloorCard(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val currentOnReply by rememberUpdatedState(onReply)
+    val currentWritesEnabled by rememberUpdatedState(writesEnabled)
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val animationLevel = LocalAnimationLevel.current
     val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    val openMenu = {
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        menuExpanded = true
+    }
+    val pressedScale by animateFloatAsState(
+        targetValue = if (pressed && animationLevel > 0) 0.988f else 1f,
+        animationSpec = if (animationLevel == 0) snap() else tween(durationMillis = 140),
+        label = "floorPressScale",
+    )
+    val pressedHighlight = animateColorAsState(
+        targetValue = if (pressed && animationLevel > 0) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = if (animationLevel == 0) snap() else tween(durationMillis = 140),
+        label = "floorPressHighlight",
+    )
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressedScale
+                scaleY = pressedScale
+            },
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isFirst) {
-                        Modifier.drawBehind {
-                            drawRect(color = accent, size = Size(3.dp.toPx(), 44.dp.toPx()))
+        Box {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .drawBehind { drawRect(pressedHighlight.value) }
+                    .pointerInput(hapticsEnabled) {
+                        detectTapGestures(
+                            onPress = {
+                                pressed = true
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    pressed = false
+                                }
+                            },
+                            onTap = {
+                                if (currentWritesEnabled) currentOnReply()
+                            },
+                            onLongPress = { openMenu() },
+                        )
+                    },
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isFirst) {
+                            Modifier.drawBehind {
+                                drawRect(color = accent, size = Size(3.dp.toPx(), 44.dp.toPx()))
+                            }
+                        } else {
+                            Modifier
                         }
-                    } else {
-                        Modifier
-                    }
-                )
-                .pointerInput(Unit) {
-                    detectTapGestures(onLongPress = {
-                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuExpanded = true
-                    })
-                }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(post.author, size = 26)
                 Spacer(Modifier.width(8.dp))
@@ -678,7 +725,10 @@ private fun FloorCard(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable(onClick = onOpenUser),
+                            modifier = Modifier.combinedClickable(
+                                onClick = onOpenUser,
+                                onLongClick = openMenu,
+                            ),
                         )
                         if (isOp) {
                             Spacer(Modifier.width(5.dp))
@@ -737,7 +787,11 @@ private fun FloorCard(
                                     if (post.isLiked) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                                     else Color.Transparent
                                 )
-                                .clickable(enabled = interactionsEnabled && !liking, onClick = onLike)
+                                .combinedClickable(
+                                    enabled = interactionsEnabled && !liking,
+                                    onClick = onLike,
+                                    onLongClick = openMenu,
+                                )
                                 .padding(horizontal = 7.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -796,11 +850,28 @@ private fun FloorCard(
 
             Spacer(Modifier.height(6.dp))
             if (post.blocks.isEmpty()) {
-                Text(
-                    "（该楼层没有可显示的内容）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline,
-                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .clickable(enabled = writesEnabled, onClick = onReply)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        "此楼层暂无可见内容，可能已被系统折叠",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (writesEnabled) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "轻触此楼层回复",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             } else {
                 ContentBlocks(
                     blocks = post.blocks,
@@ -819,7 +890,7 @@ private fun FloorCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .clickable(onClick = onOpenSubposts)
+                        .combinedClickable(onClick = onOpenSubposts, onLongClick = openMenu)
                         .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -831,18 +902,9 @@ private fun FloorCard(
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                             )
-                            Text(
-                                subpost.blocks.joinToString("") {
-                                    when (it) {
-                                        is com.tiebalite.app.core.model.ContentBlock.Text -> it.text
-                                        is com.tiebalite.app.core.model.ContentBlock.Emoticon -> com.tiebalite.app.core.model.TiebaEmoticon.label(it)
-                                        is com.tiebalite.app.core.model.ContentBlock.Image -> "[图片]"
-                                        else -> ""
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            SubpostPreviewText(
+                                blocks = subpost.blocks,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -855,8 +917,52 @@ private fun FloorCard(
                     }
                 }
             }
+            }
         }
     }
+}
+
+@Composable
+private fun SubpostPreviewText(
+    blocks: List<ContentBlock>,
+    modifier: Modifier = Modifier,
+) {
+    val inlineContent = mutableMapOf<String, InlineTextContent>()
+    val annotated = buildAnnotatedString {
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is ContentBlock.Text -> append(block.text)
+                is ContentBlock.Link -> append(block.text)
+                is ContentBlock.Mention -> append("@${block.name}")
+                is ContentBlock.Image -> append("[图片]")
+                is ContentBlock.Voice -> append("[语音]")
+                is ContentBlock.Video -> append("[视频]")
+                is ContentBlock.Emoticon -> {
+                    val key = "subpost_emoticon_$index"
+                    appendInlineContent(key, TiebaEmoticon.label(block))
+                    inlineContent[key] = InlineTextContent(
+                        Placeholder(
+                            width = 16.sp,
+                            height = 16.sp,
+                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        EmoticonImage(block, size = 16.dp)
+                    }
+                }
+            }
+        }
+    }
+    if (annotated.text.isEmpty()) return
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 @Composable

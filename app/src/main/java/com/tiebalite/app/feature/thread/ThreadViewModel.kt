@@ -1,5 +1,6 @@
 ﻿package com.tiebalite.app.feature.thread
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tiebalite.app.TiebaApplication
@@ -9,6 +10,7 @@ import com.tiebalite.app.core.model.Post
 import com.tiebalite.app.core.model.ThreadPage
 import com.tiebalite.app.core.model.ThreadReplySort
 import com.tiebalite.app.core.network.TiebaException
+import com.tiebalite.app.core.network.TiebaPictures
 import com.tiebalite.app.feature.home.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +32,7 @@ data class ThreadUiState(
     val onlyThreadAuthor: Boolean = false,
     val likingPostId: ULong? = null,
     val replySending: Boolean = false,
+    val replyProgress: String? = null,
     val message: String? = null,
     val currentPage: Int = 1,
     val restoreFloor: Int? = null,
@@ -151,7 +154,12 @@ class ThreadViewModel(
         }
     }
 
-    suspend fun submitReply(content: String, postId: ULong? = null): Result<Unit> {
+    suspend fun submitReply(
+        content: String,
+        postId: ULong? = null,
+        replyUid: Long? = null,
+        imageUris: List<Uri> = emptyList(),
+    ): Result<Unit> {
         val account = app.container.accountStore.account.value
             ?: return Result.failure(TiebaException.LoginRequired())
         val settings = app.container.settings.current()
@@ -159,8 +167,24 @@ class ThreadViewModel(
         if (!settings.interactionsEnabled) return Result.failure(TiebaException.FeatureDisabled("账号互动"))
         val page = _state.value.page
             ?: return Result.failure(TiebaException.Decode(IllegalStateException("帖子尚未加载")))
-        _state.update { it.copy(replySending = true) }
+        _state.update { it.copy(replySending = true, replyProgress = null) }
         return runCatching {
+            val pictures = TiebaPictures.uploadAll(
+                client = app.container.client,
+                account = account,
+                forumName = page.forum.name,
+                context = app.container.appContext,
+                uris = imageUris,
+                watermarkType = if (settings.imageWatermarkEnabled) {
+                    TiebaPictures.WATERMARK_FORUM
+                } else {
+                    TiebaPictures.WATERMARK_NONE
+                },
+                onProgress = { current, total ->
+                    _state.update { it.copy(replyProgress = "正在上传图片 $current/$total") }
+                },
+            )
+            _state.update { it.copy(replyProgress = null) }
             app.container.client.reply(
                 account = account,
                 forumId = page.forum.id,
@@ -168,11 +192,14 @@ class ThreadViewModel(
                 threadId = threadId,
                 content = content,
                 postId = postId,
+                replyUid = replyUid,
+                pictures = pictures,
             )
         }.also { result ->
             _state.update {
                 it.copy(
                     replySending = false,
+                    replyProgress = null,
                     message = result.exceptionOrNull()?.userMessage() ?: "回复已发送",
                 )
             }

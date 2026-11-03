@@ -1,5 +1,7 @@
 package com.tiebalite.app.core.design
 
+import com.tiebalite.app.core.model.ContentBlock
+import com.tiebalite.app.core.model.TiebaEmoticon
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -38,3 +40,15 @@ fun displayForumName(name: String?): String {
 }
 
 fun threadLink(threadId: Long): String = "https://tieba.baidu.com/p/$threadId"
+
+fun List<ContentBlock>.contentPreviewText(): String = joinToString(" ") { block ->
+    when (block) {
+        is ContentBlock.Text -> block.text
+        is ContentBlock.Link -> block.text
+        is ContentBlock.Mention -> "@${block.name}"
+        is ContentBlock.Emoticon -> TiebaEmoticon.label(block)
+        is ContentBlock.Image -> "[图片]"
+        is ContentBlock.Video -> "[视频]"
+        is ContentBlock.Voice -> "[语音]"
+    }
+}.replace(Regex("\\s+"), " ").trim()

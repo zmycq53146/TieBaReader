@@ -213,7 +213,6 @@ fun UserProfileScreen(
                         items(state.threads, key = { it.id }) { thread ->
                             ThreadCard(
                                 thread = thread,
-                                modifier = Modifier.animateItem(),
                                 onClick = { onOpenThread(thread.id, thread.forumId) },
                                 onForumClick = onOpenForum,
                                 onUserClick = { id -> onOpenUser(id, thread.author.resolvedName) },

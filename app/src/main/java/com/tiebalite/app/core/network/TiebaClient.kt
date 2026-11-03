@@ -21,12 +21,16 @@ import com.tiebalite.app.core.model.UserProfile
 import com.tiebalite.app.core.model.UserSummary
 import com.tiebalite.app.core.model.UserThreadsPage
 import java.io.ByteArrayInputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import tieba.Personalized
 import tieba.frsPage.FrsPage
@@ -531,8 +535,12 @@ class TiebaClient(
         threadId: Long,
         content: String,
         postId: ULong? = null,
+        replyUid: Long? = null,
+        quoteSubpostId: ULong? = null,
+        pictures: List<UploadedPicture> = emptyList(),
     ) {
-        if (content.isBlank()) throw TiebaException.Decode(IllegalArgumentException("回复内容不能为空"))
+        val body = TiebaPictures.appendTags(content, pictures)
+        if (body.isBlank()) throw TiebaException.Decode(IllegalArgumentException("回复内容不能为空"))
         val tbs = account.tbs.ifBlank { fetchTbs(account) }
         if (tbs.isBlank()) throw TiebaException.Api(-1, "未获取到发布校验信息，请重新登录")
         val fields = buildMap {
@@ -540,11 +548,15 @@ class TiebaClient(
             put("fid", forumId.toString())
             put("kw", forumName)
             put("kz", threadId.toString())
-            put("co", content)
+            put("co", body)
             put("tbs", tbs)
             put("_client_version", TiebaClientVersion.V12)
             account.stoken.takeIf { it.isNotBlank() }?.let { put("stoken", it) }
-            postId?.let { put("pid", it.toString()) }
+            postId?.let {
+                put("quote_id", (quoteSubpostId ?: it).toString())
+                put("repostid", it.toString())
+                replyUid?.takeIf { uid -> uid > 0 }?.let { uid -> put("reply_uid", uid.toString()) }
+            }
             put("timestamp", System.currentTimeMillis().toString())
         }
         val request = requestBuilder.formRequest("/c/c/post/add", fields)
@@ -557,6 +569,7 @@ class TiebaClient(
         forumName: String,
         title: String,
         content: String,
+        pictures: List<UploadedPicture> = emptyList(),
     ) {
         if (title.isBlank()) throw TiebaException.Decode(IllegalArgumentException("标题不能为空"))
         val tbs = account.tbs.ifBlank { fetchTbs(account) }
@@ -566,7 +579,7 @@ class TiebaClient(
             put("fid", forumId.toString())
             put("kw", forumName)
             put("title", title)
-            put("content", content)
+            put("content", TiebaPictures.appendTags(content, pictures))
             put("tbs", tbs)
             put("_client_version", TiebaClientVersion.V12)
             account.stoken.takeIf { it.isNotBlank() }?.let { put("stoken", it) }
@@ -574,6 +587,77 @@ class TiebaClient(
         }
         val request = requestBuilder.formRequest("/c/c/thread/add", fields)
         validateOperation(sendText(request))
+    }
+
+    suspend fun uploadPicture(
+        account: Account,
+        forumName: String,
+        image: PreparedImage,
+        watermarkType: Int = TiebaPictures.WATERMARK_NONE,
+    ): UploadedPicture {
+        if (image.bytes.isEmpty()) throw TiebaException.Api(-1, "图片内容为空")
+        val chunkSize = 512_000
+        val totalChunks = (image.bytes.size + chunkSize - 1) / chunkSize
+        val resourceId = md5(image.bytes) + chunkSize
+        var uploaded: UploadedPicture? = null
+
+        for (index in 0 until totalChunks) {
+            val start = index * chunkSize
+            val end = minOf(start + chunkSize, image.bytes.size)
+            val isFinish = index == totalChunks - 1
+            val body = MultipartBody.Builder("--------7da3d81520810*")
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("alt", "json")
+                .addFormDataPart("chunkNo", (index + 1).toString())
+                .apply { if (forumName.isNotBlank()) addFormDataPart("forum_name", forumName) }
+                .addFormDataPart("groupId", "1")
+                .addFormDataPart("height", image.height.toString())
+                .addFormDataPart("isFinish", if (isFinish) "1" else "0")
+                .addFormDataPart("is_bjh", "0")
+                .addFormDataPart("pic_water_type", watermarkType.toString())
+                .addFormDataPart("resourceId", resourceId)
+                .addFormDataPart("saveOrigin", "0")
+                .addFormDataPart("size", image.bytes.size.toString())
+                .apply { if (forumName.isNotBlank()) addFormDataPart("small_flow_fname", forumName) }
+                .addFormDataPart("width", image.width.toString())
+                .addFormDataPart(
+                    "chunk",
+                    "file",
+                    image.bytes.copyOfRange(start, end)
+                        .toRequestBody("application/octet-stream".toMediaType()),
+                )
+                .build()
+            val request = Request.Builder()
+                .url(TiebaHosts.APP.newBuilder().encodedPath("/c/s/uploadPicture").build())
+                .post(body)
+                .header("User-Agent", "bdtb for Android ${TiebaClientVersion.V12}")
+                .header("Cookie", "ka=open; BDUSS=${account.bduss}")
+                .header("client_type", "2")
+                .header("cuid", requestBuilder.device.clientId)
+                .header("cuid_galaxy2", requestBuilder.device.clientId)
+                .header("cuid_gid", "")
+                .header("client_logid", System.currentTimeMillis().toString())
+                .build()
+            val root = json(sendText(request))
+            val code = root.optString("error_code").toIntOrNull() ?: root.optInt("error_code", 0)
+            if (code != 0) {
+                throw TiebaException.Api(code, root.optString("error_msg").ifBlank { "图片上传失败" })
+            }
+            val picId = root.optString("picId")
+            if (picId.isNotBlank()) {
+                val originPic = root.optJSONObject("picInfo")?.optJSONObject("originPic")
+                uploaded = UploadedPicture(
+                    picId = picId,
+                    width = originPic?.optString("width")?.toIntOrNull()
+                        ?: originPic?.optInt("width", image.width.coerceAtLeast(1))
+                        ?: image.width.coerceAtLeast(1),
+                    height = originPic?.optString("height")?.toIntOrNull()
+                        ?: originPic?.optInt("height", image.height.coerceAtLeast(1))
+                        ?: image.height.coerceAtLeast(1),
+                )
+            }
+        }
+        return uploaded ?: throw TiebaException.Api(-1, "图片上传失败，请稍后重试")
     }
 
     suspend fun fetchTbs(account: Account): String {
@@ -634,6 +718,9 @@ class TiebaClient(
             GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
         }.getOrDefault(bytes)
     }
+
+    private fun md5(bytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun json(payload: String): JSONObject = try {
         JSONObject(payload)

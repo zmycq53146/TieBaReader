@@ -103,10 +103,14 @@ fun ForumScreen(
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(listState, state.threads.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+        snapshotFlow {
+            listState.isScrollInProgress to (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)
+        }
             .distinctUntilChanged()
-            .collect { last ->
-                if (state.threads.isNotEmpty() && last >= state.threads.lastIndex + 2) vm.loadMore()
+            .collect { (scrolling, last) ->
+                if (scrolling && state.threads.isNotEmpty() && last >= state.threads.lastIndex + 2) {
+                    vm.loadMore()
+                }
             }
     }
 
@@ -185,12 +189,12 @@ fun ForumScreen(
                         when {
                             state.showSkeleton -> {
                                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
+                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 6.dp)
                                     LazyVerticalStaggeredGrid(
                                         columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
-                                        contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        verticalItemSpacing = 3.dp,
+                                        contentPadding = PaddingValues(side, 5.dp, side, 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalItemSpacing = 5.dp,
                                     ) {
                                         items(6) { SkeletonThreadCard() }
                                     }
@@ -203,23 +207,32 @@ fun ForumScreen(
                             }
                             else -> {
                                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
+                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 6.dp)
                                     LazyVerticalStaggeredGrid(
                                         columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
                                         state = listState,
-                                        contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        verticalItemSpacing = 3.dp,
+                                        contentPadding = PaddingValues(side, 5.dp, side, 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalItemSpacing = 5.dp,
                                     ) {
                                         item(key = "header", span = StaggeredGridItemSpan.FullLine) {
                                             ForumHeader(
                                                 state = state,
                                                 canFollow = settings.interactionsEnabled,
                                                 canSign = account != null && settings.interactionsEnabled,
+                                                canPost = settings.writesEnabled,
+                                                postRequiresLogin = account == null,
                                                 onFollow = {
                                                     if (account == null) onLogin() else vm.toggleFollow()
                                                 },
                                                 onSign = vm::sign,
+                                                onPost = {
+                                                    if (account == null) {
+                                                        onLogin()
+                                                    } else {
+                                                        onOpenComposer(state.forum.id, state.forum.name)
+                                                    }
+                                                },
                                             )
                                         }
                                         item(key = "categories", span = StaggeredGridItemSpan.FullLine) {
@@ -260,7 +273,6 @@ fun ForumScreen(
                                         itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
                                             ThreadCard(
                                                 thread = thread,
-                                                modifier = Modifier.animateItem(),
                                                 onClick = { onOpenThread(thread.id, thread.forumId ?: state.forum.id, null) },
                                                 onForumClick = {},
                                                 onUserClick = { onOpenUser(it, thread.author.resolvedName) },
@@ -309,8 +321,11 @@ private fun ForumHeader(
     state: ForumUiState,
     canFollow: Boolean,
     canSign: Boolean,
+    canPost: Boolean,
+    postRequiresLogin: Boolean,
     onFollow: () -> Unit,
     onSign: () -> Unit,
+    onPost: () -> Unit,
 ) {
     Column(
         Modifier
@@ -373,12 +388,17 @@ private fun ForumHeader(
                 }
             }
         }
-        if (canFollow || canSign) {
+        if (canFollow || canSign || canPost) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (canPost) {
+                    Button(onClick = onPost) {
+                        Text(if (postRequiresLogin) "登录后发帖" else "发帖")
+                    }
+                }
                 if (canFollow) {
                     FilledTonalButton(onClick = onFollow, enabled = !state.followBusy) {
                         Text(

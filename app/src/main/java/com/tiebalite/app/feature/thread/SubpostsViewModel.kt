@@ -3,6 +3,7 @@ package com.tiebalite.app.feature.thread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tiebalite.app.TiebaApplication
+import com.tiebalite.app.core.model.Subpost
 import com.tiebalite.app.core.model.SubpostPage
 import com.tiebalite.app.core.network.TiebaException
 import com.tiebalite.app.feature.home.userMessage
@@ -49,7 +50,7 @@ class SubpostsViewModel(
         load(1)
     }
 
-    suspend fun reply(content: String): Result<Unit> {
+    suspend fun reply(content: String, targetSubpost: Subpost? = null): Result<Unit> {
         val account = app.container.accountStore.account.value
             ?: return Result.failure(TiebaException.LoginRequired())
         val settings = app.container.settings.current()
@@ -65,6 +66,8 @@ class SubpostsViewModel(
                 threadId = threadId,
                 content = content,
                 postId = postId,
+                replyUid = targetSubpost?.author?.id ?: page.parentPost.author.id,
+                quoteSubpostId = targetSubpost?.id,
             )
         }.also { result ->
             _state.update {

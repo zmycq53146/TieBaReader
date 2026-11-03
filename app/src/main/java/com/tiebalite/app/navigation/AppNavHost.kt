@@ -1,6 +1,27 @@
 package com.tiebalite.app.navigation
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,9 +46,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -37,6 +62,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tiebalite.app.core.design.Adaptive
+import com.tiebalite.app.core.design.theme.LocalAnimationLevel
+import com.tiebalite.app.core.design.theme.MotionTokens
 import com.tiebalite.app.core.model.SignPace
 import com.tiebalite.app.feature.account.FollowScreen
 import com.tiebalite.app.feature.account.LoginScreen
@@ -78,18 +105,31 @@ object Routes {
     const val SIGN_RUN = "sign/run?ids={ids}&random={random}&skip={skip}&pace={pace}&rest={rest}"
 }
 
+private enum class TabMotion {
+    Fade,
+    FromRight,
+    FromBottom,
+    Grow,
+}
+
 private data class Tab(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val motion: TabMotion = TabMotion.Fade,
 )
 
 private val tabs = listOf(
     Tab(Routes.HOME, "首页", Icons.Outlined.Home),
-    Tab(Routes.FOLLOW, "关注", Icons.Outlined.Groups),
-    Tab(Routes.MESSAGES, "消息", Icons.Outlined.ChatBubbleOutline),
-    Tab(Routes.ME, "我的", Icons.Outlined.PersonOutline),
+    Tab(Routes.FOLLOW, "关注", Icons.Outlined.Groups, TabMotion.FromRight),
+    Tab(Routes.MESSAGES, "消息", Icons.Outlined.ChatBubbleOutline, TabMotion.FromBottom),
+    Tab(Routes.ME, "我的", Icons.Outlined.PersonOutline, TabMotion.Grow),
 )
+
+private val tabRoutes = tabs.map { it.route }.toSet()
+
+private val AnimatedContentTransitionScope<NavBackStackEntry>.targetTab: Tab?
+    get() = tabs.firstOrNull { it.route == targetState.destination.route }
 
 fun threadRoute(id: Long, forumId: Long? = null, postId: ULong? = null): String =
     "thread/$id?forumId=${forumId ?: -1}&postId=${postId?.toString().orEmpty()}"
@@ -117,7 +157,85 @@ fun AppNavHost(initialDeepLink: String? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
-    val showBottomBar = route in tabs.map { it.route }
+    val showBottomBar = route in tabRoutes
+    val animationLevel = LocalAnimationLevel.current
+    val motionEnabled = animationLevel > 0
+    val directionalMotion = animationLevel > 1
+    val easing = FastOutSlowInEasing
+    val fadeInSpec = tween<Float>(200, easing = easing)
+    val fadeOutSpec = tween<Float>(200, easing = easing)
+    val slideInSpec = tween<IntOffset>(300, easing = easing)
+    val slideOutSpec = tween<IntOffset>(300, easing = easing)
+    val tabFadeInSpec = tween<Float>(MotionTokens.STANDARD, easing = easing)
+    val tabFadeOutSpec = tween<Float>(MotionTokens.FAST, easing = easing)
+    val tabSlideSpec = tween<IntOffset>(MotionTokens.SLOW, easing = easing)
+    val tabScaleInSpec = tween<Float>(MotionTokens.SLOW, easing = easing)
+    val tabScaleOutSpec = tween<Float>(MotionTokens.STANDARD, easing = easing)
+
+    val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        val tab = targetTab
+        when {
+            !motionEnabled -> EnterTransition.None
+            !directionalMotion -> fadeIn(fadeInSpec)
+            tab != null -> when (tab.motion) {
+                TabMotion.FromRight -> fadeIn(tabFadeInSpec) +
+                    slideInHorizontally(tabSlideSpec) { it / 3 } +
+                    scaleIn(tabScaleInSpec, initialScale = 0.97f)
+                TabMotion.FromBottom -> fadeIn(tabFadeInSpec) +
+                    slideInVertically(tabSlideSpec) { it / 4 } +
+                    scaleIn(tabScaleInSpec, initialScale = 0.98f)
+                TabMotion.Grow -> fadeIn(tabFadeInSpec) +
+                    slideInVertically(tabSlideSpec) { it / 10 } +
+                    scaleIn(tabScaleInSpec, initialScale = 0.94f)
+                TabMotion.Fade -> fadeIn(fadeInSpec)
+            }
+            else -> fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { it / 5 }
+        }
+    }
+    val exitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        when {
+            !motionEnabled -> ExitTransition.None
+            !directionalMotion -> fadeOut(fadeOutSpec)
+            targetTab != null -> fadeOut(tabFadeOutSpec) +
+                scaleOut(tabScaleOutSpec, targetScale = 0.98f)
+            else -> fadeOut(fadeOutSpec) + slideOutHorizontally(slideOutSpec) { -it / 10 }
+        }
+    }
+    val popEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        when {
+            !motionEnabled -> EnterTransition.None
+            targetTab != null -> fadeIn(fadeInSpec)
+            directionalMotion -> fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { -it / 10 }
+            else -> fadeIn(fadeInSpec)
+        }
+    }
+    val popExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        when {
+            !motionEnabled -> ExitTransition.None
+            directionalMotion -> fadeOut(fadeOutSpec) + slideOutHorizontally(slideOutSpec) { it / 5 }
+            else -> fadeOut(fadeOutSpec)
+        }
+    }
+    val barEnterTransition = if (!motionEnabled) EnterTransition.None else
+        expandVertically(
+            expandFrom = Alignment.Bottom,
+            animationSpec = tween(MotionTokens.STANDARD, easing = easing),
+        ) + fadeIn(fadeInSpec)
+    val barExitTransition = if (!motionEnabled) ExitTransition.None else
+        shrinkVertically(
+            shrinkTowards = Alignment.Bottom,
+            animationSpec = tween(MotionTokens.FAST, easing = easing),
+        ) + fadeOut(fadeOutSpec)
+    val railEnterTransition = if (!motionEnabled) EnterTransition.None else
+        expandHorizontally(
+            expandFrom = Alignment.Start,
+            animationSpec = tween(MotionTokens.STANDARD, easing = easing),
+        ) + fadeIn(fadeInSpec)
+    val railExitTransition = if (!motionEnabled) ExitTransition.None else
+        shrinkHorizontally(
+            shrinkTowards = Alignment.Start,
+            animationSpec = tween(MotionTokens.FAST, easing = easing),
+        ) + fadeOut(fadeOutSpec)
 
     LaunchedEffect(initialDeepLink) {
         initialDeepLink?.let { link ->
@@ -143,7 +261,11 @@ fun AppNavHost(initialDeepLink: String? = null) {
         val useRail = maxWidth >= Adaptive.RailBreakpoint
         Scaffold(
             bottomBar = {
-                if (!useRail && showBottomBar) {
+                AnimatedVisibility(
+                    visible = !useRail && showBottomBar,
+                    enter = barEnterTransition,
+                    exit = barExitTransition,
+                ) {
                     val bottomInset = with(LocalDensity.current) {
                         WindowInsets.navigationBars.getBottom(this).toDp()
                     }
@@ -156,7 +278,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { navigateTab(tab.route) },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                icon = { AnimatedTabIcon(tab, selected) },
                                 label = { Text(tab.label) },
                             )
                         }
@@ -170,14 +292,18 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     .padding(padding)
                     .consumeWindowInsets(padding),
             ) {
-                if (useRail && showBottomBar) {
+                AnimatedVisibility(
+                    visible = useRail && showBottomBar,
+                    enter = railEnterTransition,
+                    exit = railExitTransition,
+                ) {
                     NavigationRail {
                         tabs.forEach { tab ->
                             val selected = route == tab.route
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateTab(tab.route) },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                icon = { AnimatedTabIcon(tab, selected) },
                                 label = { Text(tab.label) },
                             )
                         }
@@ -189,6 +315,11 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
+                    enterTransition = enterTransition,
+                    exitTransition = exitTransition,
+                    popEnterTransition = popEnterTransition,
+                    popExitTransition = popExitTransition,
+                    sizeTransform = { null },
                 ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -401,6 +532,31 @@ fun AppNavHost(initialDeepLink: String? = null) {
             }
         }
     }
+}
+
+@Composable
+private fun AnimatedTabIcon(tab: Tab, selected: Boolean) {
+    val level = LocalAnimationLevel.current
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = if (level > 1) {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        } else {
+            snap()
+        },
+        label = "tabIconScale",
+    )
+    Icon(
+        imageVector = tab.icon,
+        contentDescription = tab.label,
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        },
+    )
 }
 
 private fun extractThreadId(link: String): Long? {

@@ -190,6 +190,12 @@ fun SettingsScreen(
                         }
                     },
                 )
+                SettingSwitch(
+                    title = "发帖图片带吧名水印",
+                    subtitle = "默认关闭。开启后上传的图片会请求贴吧服务端添加吧名水印。",
+                    checked = settings.imageWatermarkEnabled,
+                    onCheckedChange = vm::setImageWatermark,
+                )
             }
 
             SettingsGroup("本地数据") {

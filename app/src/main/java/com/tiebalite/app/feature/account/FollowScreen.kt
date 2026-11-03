@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,12 +115,14 @@ fun FollowScreen(
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
     val recentForums by vm.recentForums.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val favoriteNames by vm.favoriteNames.collectAsStateWithLifecycle()
+    val favoriteNames = remember(favorites) { favorites.mapTo(HashSet()) { it.name } }
     var managingFavorites by remember { mutableStateOf(false) }
 
     val followedForums = remember(state.forums, favoriteNames) {
         state.forums.filterNot { it.name in favoriteNames }
     }
+    val favoriteIcons = remember(favorites) { favorites.map { it.toIconData() } }
+    val followedIcons = remember(followedForums) { followedForums.map { it.toIconData() } }
 
     Scaffold(
         topBar = {
@@ -147,80 +153,106 @@ fun FollowScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize().padding(padding),
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
         ) {
-            if (account == null) {
-                item(key = "login") { LoginPromptCard(onLogin) }
-            }
+            val spacing = 8.dp
+            val minCell = 60.dp
+            val columns = (((maxWidth + spacing) / (minCell + spacing)).toInt()).coerceIn(3, 8)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                if (account == null) {
+                    item(key = "login", span = { GridItemSpan(maxLineSpan) }) { LoginPromptCard(onLogin) }
+                }
 
-            if (recentForums.isNotEmpty()) {
-                item(key = "recent-header") { SectionHeader("最近访问") }
-                item(key = "recent") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp),
-                    ) {
-                        items(recentForums, key = { "recent-${it.name}" }) { entry ->
-                            ForumIconCell(
-                                icon = entry.toIconData(),
-                                favorite = entry.name in favoriteNames,
-                                onClick = { onOpenForum(entry.name) },
-                                onToggleFavorite = { vm.toggleFavorite(entry.toIconData().toForum()) },
-                                modifier = Modifier.width(66.dp),
+                if (recentForums.isNotEmpty()) {
+                    item(key = "recent-header", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader("最近访问")
+                    }
+                    item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(recentForums, key = { "recent-${it.name}" }) { entry ->
+                                ForumIconCell(
+                                    icon = entry.toIconData(),
+                                    favorite = entry.name in favoriteNames,
+                                    onClick = { onOpenForum(entry.name) },
+                                    onToggleFavorite = { vm.toggleFavorite(entry.toIconData().toForum()) },
+                                    modifier = Modifier.width(66.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (favoriteIcons.isNotEmpty()) {
+                    item(key = "favorites-header", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader("收藏的吧 (${favoriteIcons.size})")
+                    }
+                    gridItems(favoriteIcons, key = { "favorite-${it.name}" }) { icon ->
+                        ForumIconCell(
+                            icon = icon,
+                            favorite = true,
+                            onClick = { onOpenForum(icon.name) },
+                            onToggleFavorite = { vm.toggleFavorite(icon.toForum()) },
+                        )
+                    }
+                }
+
+                if (account != null) {
+                    item(key = "followed-header", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader("关注的吧 (${followedIcons.size})") {
+                            if (state.loading) LoadingDots()
+                        }
+                    }
+                    when {
+                        state.loading && state.forums.isEmpty() -> item(
+                            key = "loading",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                                LoadingDots()
+                            }
+                        }
+                        state.error != null && state.forums.isEmpty() -> item(
+                            key = "error",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            EmptyState(
+                                "加载失败",
+                                state.error.orEmpty(),
+                                actionLabel = "重试",
+                                onAction = vm::refresh,
                             )
                         }
-                    }
-                }
-            }
-
-            if (favorites.isNotEmpty()) {
-                item(key = "favorites-header") { SectionHeader("收藏的吧 (${favorites.size})") }
-                item(key = "favorites") {
-                    ForumIconGrid(
-                        items = favorites.map { it.toIconData() },
-                        favoriteNames = favoriteNames,
-                        onOpen = onOpenForum,
-                        onToggleFavorite = { icon -> vm.toggleFavorite(icon.toForum()) },
-                    )
-                }
-            }
-
-            if (account != null) {
-                item(key = "followed-header") {
-                    SectionHeader("关注的吧 (${followedForums.size})") {
-                        if (state.loading) LoadingDots()
-                    }
-                }
-                when {
-                    state.loading && state.forums.isEmpty() -> item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                            LoadingDots()
+                        state.forums.isEmpty() -> item(
+                            key = "empty",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            EmptyState("还没有关注的吧", "去首页逛逛，找到喜欢的吧后再关注。")
                         }
-                    }
-                    state.error != null && state.forums.isEmpty() -> item(key = "error") {
-                        EmptyState(
-                            "加载失败",
-                            state.error.orEmpty(),
-                            actionLabel = "重试",
-                            onAction = vm::refresh,
-                        )
-                    }
-                    state.forums.isEmpty() -> item(key = "empty") {
-                        EmptyState("还没有关注的吧", "去首页逛逛，找到喜欢的吧后再关注。")
-                    }
-                    followedForums.isEmpty() -> item(key = "all-favorited") {
-                        EmptyState("关注的吧都在收藏里", "在上方收藏区长按可以取消收藏。")
-                    }
-                    else -> item(key = "followed") {
-                        ForumIconGrid(
-                            items = followedForums.map { it.toIconData() },
-                            favoriteNames = favoriteNames,
-                            onOpen = onOpenForum,
-                            onToggleFavorite = { icon -> vm.toggleFavorite(icon.toForum()) },
-                        )
+                        followedIcons.isEmpty() -> item(
+                            key = "all-favorited",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            EmptyState("关注的吧都在收藏里", "在上方收藏区长按可以取消收藏。")
+                        }
+                        else -> gridItems(followedIcons, key = { "followed-${it.name}" }) { icon ->
+                            ForumIconCell(
+                                icon = icon,
+                                favorite = icon.name in favoriteNames,
+                                onClick = { onOpenForum(icon.name) },
+                                onToggleFavorite = { vm.toggleFavorite(icon.toForum()) },
+                            )
+                        }
                     }
                 }
             }
@@ -265,36 +297,6 @@ private fun LoginPromptCard(onLogin: () -> Unit) {
         )
         Spacer(Modifier.height(14.dp))
         Button(onClick = onLogin) { Text("登录贴吧账号") }
-    }
-}
-
-@Composable
-private fun ForumIconGrid(
-    items: List<ForumIconData>,
-    favoriteNames: Set<String>,
-    onOpen: (String) -> Unit,
-    onToggleFavorite: (ForumIconData) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val spacing = 8.dp
-        val minCell = 60.dp
-        val columns = (((maxWidth + spacing) / (minCell + spacing)).toInt()).coerceIn(3, 8)
-        val cellWidth = (maxWidth - spacing * (columns - 1)) / columns
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items.chunked(columns).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                    rowItems.forEach { item ->
-                        ForumIconCell(
-                            icon = item,
-                            favorite = item.name in favoriteNames,
-                            onClick = { onOpen(item.name) },
-                            onToggleFavorite = { onToggleFavorite(item) },
-                            modifier = Modifier.width(cellWidth),
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

@@ -82,6 +82,18 @@ object TiebaEmoticon {
         "吃瓜" to 86,
     )
 
+    data class PickerItem(val name: String, val imageUrl: String)
+
+    val pickerItems: List<PickerItem> by lazy {
+        nameToIndex.entries
+            .filterNot { (name, _) -> name == "升起" }
+            .mapNotNull { (name, index) ->
+                classicUrl(index)?.let { PickerItem(name, it) }
+            }
+    }
+
+    fun insertionText(name: String): String = "#(${normalize(name)})"
+
     private val namesByIndex: Map<Int, String> = nameToIndex.entries
         .groupBy({ it.value }, { it.key })
         .mapValues { it.value.first() }
