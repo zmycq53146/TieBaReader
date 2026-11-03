@@ -88,6 +88,28 @@ object TiebaEmoticon {
 
     private val classicIndexPattern = Regex("""(?:image_emoticon|i_f)[_ ]?(\d+)""", RegexOption.IGNORE_CASE)
     private val bubblePackPattern = Regex("""^b_?\d+$""", RegexOption.IGNORE_CASE)
+    private val inlinePattern = Regex("""\[([^\[\]]{1,8})\]|#\(([^()]{1,8})\)""")
+
+    fun expandText(text: String): List<ContentBlock> {
+        if (text.isEmpty()) return emptyList()
+        val result = mutableListOf<ContentBlock>()
+        var last = 0
+        for (match in inlinePattern.findAll(text)) {
+            val name = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            if (!isKnown(name)) continue
+            if (match.range.first > last) result += ContentBlock.Text(text.substring(last, match.range.first))
+            result += ContentBlock.Emoticon(code = name, name = name)
+            last = match.range.last + 1
+        }
+        if (last == 0) return listOf(ContentBlock.Text(text))
+        if (last < text.length) result += ContentBlock.Text(text.substring(last))
+        return result
+    }
+
+    private fun isKnown(name: String): Boolean {
+        val value = normalize(name)
+        return value.isNotEmpty() && (nameToIndex.containsKey(value) || classicIndex(value) != null)
+    }
 
     fun imageUrl(emoticon: ContentBlock.Emoticon): String? {
         val explicit = emoticon.imageUrl?.trim().orEmpty()

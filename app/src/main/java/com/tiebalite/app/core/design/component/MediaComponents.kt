@@ -360,7 +360,11 @@ fun VideoPlaceholder(
 }
 
 @Composable
-fun EmoticonImage(emoticon: ContentBlock.Emoticon, modifier: Modifier = Modifier) {
+fun EmoticonImage(
+    emoticon: ContentBlock.Emoticon,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+) {
     val url = TiebaEmoticon.imageUrl(emoticon)
     val label = TiebaEmoticon.label(emoticon)
     if (url == null) {
@@ -370,12 +374,13 @@ fun EmoticonImage(emoticon: ContentBlock.Emoticon, modifier: Modifier = Modifier
     SubcomposeAsyncImage(
         model = url,
         contentDescription = label,
-        modifier = modifier.size(24.dp),
+        modifier = modifier.size(size),
         loading = {},
         error = {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
             )
         },
     )

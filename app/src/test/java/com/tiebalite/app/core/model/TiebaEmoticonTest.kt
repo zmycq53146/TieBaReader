@@ -50,6 +50,23 @@ class TiebaEmoticonTest {
     }
 
     @Test
+    fun expandsInlineEmoticonMarkers() {
+        val blocks = TiebaEmoticon.expandText("支持[笑眼]和#(滑稽)")
+
+        assertEquals(ContentBlock.Text("支持"), blocks[0])
+        assertEquals(ContentBlock.Emoticon("笑眼", "笑眼"), blocks[1])
+        assertEquals(ContentBlock.Text("和"), blocks[2])
+        assertEquals(ContentBlock.Emoticon("滑稽", "滑稽"), blocks[3])
+    }
+
+    @Test
+    fun keepsUnknownBracketText() {
+        val blocks = TiebaEmoticon.expandText("看[图片]")
+
+        assertEquals(listOf(ContentBlock.Text("看[图片]")), blocks)
+    }
+
+    @Test
     fun fallsBackToPlainText() {
         val emoticon = ContentBlock.Emoticon(code = "unknown_code", name = "未知")
 

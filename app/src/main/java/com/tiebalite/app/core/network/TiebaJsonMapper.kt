@@ -13,6 +13,7 @@ import com.tiebalite.app.core.model.SearchUserResult
 import com.tiebalite.app.core.model.SubpostPage
 import com.tiebalite.app.core.model.ThreadPage
 import com.tiebalite.app.core.model.ThreadSummary
+import com.tiebalite.app.core.model.TiebaEmoticon
 import com.tiebalite.app.core.model.UserSummary
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,7 +30,7 @@ object TiebaJsonMapper {
             val authorId = item.long("author_id")
             val blocks = mutableListOf<ContentBlock>()
             val abstract = item.textOrJoinedArray("abstract")
-            if (abstract.isNotBlank()) blocks += ContentBlock.Text(abstract)
+            if (abstract.isNotBlank()) blocks += TiebaEmoticon.expandText(abstract)
             item.optJSONArray("media").objects().mapNotNull(::forumImage).forEach(blocks::add)
             if (item.has("video_info")) blocks += ContentBlock.Video(null, null)
             ThreadSummary(
@@ -95,7 +96,7 @@ object TiebaJsonMapper {
             val authorId = item.long("author_id")
             val blocks = mutableListOf<ContentBlock>()
             val abstract = item.textOrJoinedArray("abstract")
-            if (abstract.isNotBlank()) blocks += ContentBlock.Text(abstract)
+            if (abstract.isNotBlank()) blocks += TiebaEmoticon.expandText(abstract)
             item.optJSONArray("media").objects().mapNotNull(::forumImage).forEach(blocks::add)
             ThreadSummary(
                 id = id,
@@ -252,7 +253,7 @@ object TiebaJsonMapper {
         if (array == null) return emptyList()
         return array.objects().flatMap { content ->
             when (content.string("type")) {
-                "0", "9", "27" -> listOfNotNull(content.string("text").takeIf(String::isNotBlank)?.let { ContentBlock.Text(it) })
+                "0", "9", "27" -> TiebaEmoticon.expandText(content.string("text"))
                 "1" -> listOf(ContentBlock.Link(content.string("text"), TiebaRemoteUrl.normalize(content.string("link"))))
                 "2", "11" -> listOfNotNull(jsonEmoticon(content))
                 "3", "20" -> {
@@ -282,7 +283,7 @@ object TiebaJsonMapper {
                     webUrl = TiebaRemoteUrl.normalize(content.string("text")),
                 ))
                 "10" -> listOf(ContentBlock.Voice(content.int("during_time")))
-                else -> listOfNotNull(content.string("text").takeIf(String::isNotBlank)?.let { ContentBlock.Text(it) })
+                else -> TiebaEmoticon.expandText(content.string("text"))
             }
         }
     }
@@ -314,7 +315,7 @@ object TiebaJsonMapper {
             val user = item.optJSONObject("user")?.let(::searchUser) ?: UserSummary()
             val forum = item.optJSONObject("forum_info")
             val matched = item.string("content").ifBlank { item.optJSONObject("post_info")?.string("content").orEmpty() }
-            val blocks = if (matched.isBlank()) emptyList() else listOf(ContentBlock.Text(matched))
+            val blocks = if (matched.isBlank()) emptyList() else TiebaEmoticon.expandText(matched)
             SearchThreadResult(
                 thread = ThreadSummary(
                     id = threadId,

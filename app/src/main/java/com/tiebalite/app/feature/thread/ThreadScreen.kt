@@ -382,7 +382,6 @@ fun ThreadScreen(
                                     scope.launch { snackbar.showSnackbar("链接已复制") }
                                 }
 
-                                val side = Adaptive.sidePadding(maxWidth, Adaptive.ThreadReadingMaxWidth)
                                 ThreadFloorList(
                                     posts = posts,
                                     listState = listState,
@@ -394,7 +393,7 @@ fun ThreadScreen(
                                     hasMore = state.hasMore,
                                     showProgress = state.refreshing || state.loading,
                                     mediaMaxHeight = mediaMaxHeight,
-                                    contentPadding = PaddingValues(start = side, end = side, bottom = 24.dp),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
                                     onLike = onLikePost,
                                     onReply = onReplyPost,
                                     onOpenUser = onOpenUserPost,

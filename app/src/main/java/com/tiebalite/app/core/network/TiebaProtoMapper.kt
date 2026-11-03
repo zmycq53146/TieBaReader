@@ -194,7 +194,7 @@ object TiebaProtoMapper {
         val content = blocks(item.firstPostContentList).ifEmpty { blocks(item.richAbstractList) }.toMutableList()
         if (content.isEmpty()) {
             val fallback = item.abstractThreadList.joinToString("") { it.text }.ifBlank { item.contentThread }
-            if (fallback.isNotBlank()) content += ContentBlock.Text(fallback)
+            if (fallback.isNotBlank()) content += textBlocks(fallback)
         }
         item.mediaList.mapNotNull(::image).forEach { candidate ->
             if (content.none { sameImage(it, candidate) }) content += candidate
@@ -259,7 +259,7 @@ object TiebaProtoMapper {
     private fun blocks(contents: List<PbContent>): List<ContentBlock> = contents.flatMap(::blocks)
 
     private fun blocks(content: PbContent): List<ContentBlock> = when (content.type) {
-        0, 9, 27 -> content.text.takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Text(it)) }.orEmpty()
+        0, 9, 27 -> textBlocks(content.text)
         1 -> listOf(ContentBlock.Link(content.text, TiebaRemoteUrl.normalize(content.link)))
         2, 11 -> emoticon(content)?.let(::listOf).orEmpty()
         3, 20 -> image(content)?.let(::listOf).orEmpty()
@@ -278,9 +278,12 @@ object TiebaProtoMapper {
                     "unhandled type=${content.type} c=${content.c} text=${content.text} src=${content.src}",
                 )
             }
-            content.text.takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Text(it)) }.orEmpty()
+            textBlocks(content.text)
         }
     }
+
+    private fun textBlocks(text: String): List<ContentBlock> =
+        if (text.isBlank()) emptyList() else com.tiebalite.app.core.model.TiebaEmoticon.expandText(text)
 
     private fun emoticon(content: PbContent): ContentBlock.Emoticon? {
         val code = content.c.trim()

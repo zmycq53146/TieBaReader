@@ -3,9 +3,12 @@ package com.tiebalite.app.navigation
 import android.net.Uri
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -24,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -140,7 +144,13 @@ fun AppNavHost(initialDeepLink: String? = null) {
         Scaffold(
             bottomBar = {
                 if (!useRail && showBottomBar) {
-                    NavigationBar {
+                    val bottomInset = with(LocalDensity.current) {
+                        WindowInsets.navigationBars.getBottom(this).toDp()
+                    }
+                    NavigationBar(
+                        modifier = Modifier.height(Adaptive.BottomBarHeight + bottomInset),
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    ) {
                         tabs.forEach { tab ->
                             val selected = route == tab.route
                             NavigationBarItem(

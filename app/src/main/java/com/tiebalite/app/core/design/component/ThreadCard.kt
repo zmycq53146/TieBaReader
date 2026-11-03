@@ -3,6 +3,8 @@ package com.tiebalite.app.core.design.component
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,13 +35,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.formatTime
+import com.tiebalite.app.core.model.ContentBlock
 import com.tiebalite.app.core.model.ImageContent
 import com.tiebalite.app.core.model.ThreadSummary
+import com.tiebalite.app.core.model.TiebaEmoticon
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -105,12 +115,10 @@ fun ThreadCard(
                 )
 
                 if (thread.previewText.isNotBlank()) {
-                    Text(
-                        text = thread.previewText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ThreadPreview(
+                        blocks = thread.blocks,
+                        fallback = thread.previewText,
                         maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -187,6 +195,85 @@ private fun Stat(icon: androidx.compose.ui.graphics.vector.ImageVector, text: St
         Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
         Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
     }
+}
+
+@Composable
+private fun ThreadPreview(
+    blocks: List<ContentBlock>,
+    fallback: String,
+    maxLines: Int,
+) {
+    val inlineContent = mutableMapOf<String, InlineTextContent>()
+    val annotated = buildAnnotatedString {
+        var appended = false
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is ContentBlock.Text -> {
+                    val value = block.text.trim()
+                    if (value.isEmpty()) return@forEachIndexed
+                    if (appended) append(' ')
+                    append(value)
+                    appended = true
+                }
+                is ContentBlock.Link -> {
+                    val value = block.text.trim()
+                    if (value.isEmpty()) return@forEachIndexed
+                    if (appended) append(' ')
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(value) }
+                    appended = true
+                }
+                is ContentBlock.Mention -> {
+                    if (appended) append(' ')
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("@${block.name}") }
+                    appended = true
+                }
+                is ContentBlock.Emoticon -> {
+                    if (appended) append(' ')
+                    val key = "emoticon_$index"
+                    appendInlineContent(key, TiebaEmoticon.label(block))
+                    inlineContent[key] = InlineTextContent(
+                        Placeholder(
+                            width = 18.sp,
+                            height = 18.sp,
+                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        EmoticonImage(block, size = 18.dp)
+                    }
+                    appended = true
+                }
+                is ContentBlock.Voice -> {
+                    if (appended) append(' ')
+                    append("[语音]")
+                    appended = true
+                }
+                is ContentBlock.Video -> {
+                    if (appended) append(' ')
+                    append("[视频]")
+                    appended = true
+                }
+                is ContentBlock.Image -> Unit
+            }
+        }
+    }
+    if (annotated.text.isEmpty()) {
+        Text(
+            text = fallback,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

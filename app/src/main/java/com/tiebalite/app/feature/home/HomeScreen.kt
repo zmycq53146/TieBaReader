@@ -77,13 +77,13 @@ private fun HotForumFeed(
     listState: LazyStaggeredGridState,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
             state = listState,
-            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 10.dp,
+            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalItemSpacing = 3.dp,
         ) {
             if (message != null) {
                 item(span = StaggeredGridItemSpan.FullLine) {
@@ -196,12 +196,12 @@ fun HomeScreen(
             when {
                 state.showSkeleton -> {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
                         LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
-                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp,
+                            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalItemSpacing = 3.dp,
                         ) {
                             items(6) { SkeletonThreadCard() }
                         }
@@ -231,13 +231,13 @@ fun HomeScreen(
                 }
                 else -> {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth, minPadding = 4.dp)
                         LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
                             state = listState,
-                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp,
+                            contentPadding = PaddingValues(side, 3.dp, side, 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalItemSpacing = 3.dp,
                         ) {
                             itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
                                 ThreadCard(

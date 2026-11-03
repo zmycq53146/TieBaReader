@@ -61,38 +61,13 @@ fun SettingsScreen(
     val vm: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
-    var showWriteRisk by remember { mutableStateOf(false) }
     var showLoggedOut by remember { mutableStateOf(false) }
 
-    if (showWriteRisk) {
-        AlertDialog(
-            onDismissRequest = { showWriteRisk = false },
-            title = { Text("开启内容发布？") },
-            text = {
-                Text(
-                    "发帖、回复和编辑资料通过非官方接口完成，可能触发百度风控，造成删帖、账号限制甚至封禁。\n\n" +
-                        "建议只在必要时开启；关闭后发布入口会立即隐藏，网络层也会拒绝相关请求。",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (account == null) {
-                        showWriteRisk = false
-                        showLoggedOut = true
-                    } else {
-                        vm.setWrites(true)
-                        showWriteRisk = false
-                    }
-                }) { Text(if (account == null) "去登录" else "确认开启") }
-            },
-            dismissButton = { TextButton(onClick = { showWriteRisk = false }) { Text("取消") } },
-        )
-    }
     if (showLoggedOut) {
         AlertDialog(
             onDismissRequest = { showLoggedOut = false },
             title = { Text("需要登录") },
-            text = { Text("内容发布需要登录贴吧账号。登录后仍需阅读风险提示并手动开启。") },
+            text = { Text("内容发布需要登录贴吧账号。登录后即可手动开启。") },
             confirmButton = {
                 TextButton(onClick = {
                     showLoggedOut = false
@@ -198,7 +173,7 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsGroup("实验功能（高风险）") {
+            SettingsGroup("实验功能") {
                 SettingSwitch(
                     title = "发帖与回复",
                     subtitle = if (settings.writesEnabled) {
@@ -208,13 +183,12 @@ fun SettingsScreen(
                     },
                     checked = settings.writesEnabled,
                     onCheckedChange = { enabled ->
-                        if (enabled) showWriteRisk = true else vm.setWrites(false)
+                        when {
+                            !enabled -> vm.setWrites(false)
+                            account == null -> showLoggedOut = true
+                            else -> vm.setWrites(true)
+                        }
                     },
-                )
-                Text(
-                    "非官方接口可能触发删帖或封号，建议保持关闭。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
                 )
             }
 

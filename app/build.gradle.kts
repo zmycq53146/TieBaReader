@@ -16,8 +16,8 @@ android {
         applicationId = "com.tiebalite.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.2.4"
+        versionCode = 18
+        versionName = "0.2.6"
 
         vectorDrawables.useSupportLibrary = true
     }
