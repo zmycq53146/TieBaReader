@@ -45,8 +45,66 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFF2B8B5),
 )
 
+data class SignColors(
+    val ringStart: Color,
+    val ringMid: Color,
+    val ringEnd: Color,
+    val ringTrack: Color,
+    val ringGlow: Color,
+    val glyphStart: Color,
+    val glyphEnd: Color,
+    val progressStart: Color,
+    val progressEnd: Color,
+    val progressTrack: Color,
+    val progressHighlight: Color,
+    val orbGlow: Color,
+    val cardTop: Color,
+    val cardBottom: Color,
+    val success: Color,
+    val successSoft: Color,
+)
+
+private val LightSignColors = SignColors(
+    ringStart = Color(0xFF4059D9),
+    ringMid = Color(0xFF6E56E8),
+    ringEnd = Color(0xFF8B5CF6),
+    ringTrack = Color(0x144059D9),
+    ringGlow = Color(0xFFB7C0FF),
+    glyphStart = Color(0xFF4059D9),
+    glyphEnd = Color(0xFF8B5CF6),
+    progressStart = Color(0xFF10B981),
+    progressEnd = Color(0xFF34D399),
+    progressTrack = Color(0x1A10B981),
+    progressHighlight = Color(0xFFA7F3D0),
+    orbGlow = Color(0x1F6E56E8),
+    cardTop = Color(0xFFFFFFFF),
+    cardBottom = Color(0xFFF5F6FF),
+    success = Color(0xFF059669),
+    successSoft = Color(0xFF10B981),
+)
+
+private val DarkSignColors = SignColors(
+    ringStart = Color(0xFFA5B4FC),
+    ringMid = Color(0xFFC4B5FD),
+    ringEnd = Color(0xFFDDD6FE),
+    ringTrack = Color(0x2EA5B4FC),
+    ringGlow = Color(0xFFE0E7FF),
+    glyphStart = Color(0xFFC7D2FE),
+    glyphEnd = Color(0xFFDDD6FE),
+    progressStart = Color(0xFF34D399),
+    progressEnd = Color(0xFF6EE7B7),
+    progressTrack = Color(0x2934D399),
+    progressHighlight = Color(0xFFA7F3D0),
+    orbGlow = Color(0x148B5CF6),
+    cardTop = Color(0xFF1A1C21),
+    cardBottom = Color(0xFF1E2028),
+    success = Color(0xFF34D399),
+    successSoft = Color(0xFF6EE7B7),
+)
+
 val LocalAnimationLevel = staticCompositionLocalOf { 2 }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
+val LocalSignColors = staticCompositionLocalOf { LightSignColors }
 
 @Composable
 fun TiebaLiteTheme(
@@ -63,6 +121,7 @@ fun TiebaLiteTheme(
     CompositionLocalProvider(
         LocalAnimationLevel provides animationLevel,
         LocalHapticsEnabled provides hapticsEnabled,
+        LocalSignColors provides if (dark) DarkSignColors else LightSignColors,
     ) {
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,

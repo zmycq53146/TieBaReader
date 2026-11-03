@@ -71,7 +71,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val COMPOSER = "composer/{forumId}?forumName={forumName}"
     const val SIGN_MANAGE = "sign/manage"
-    const val SIGN_RUN = "sign/run?ids={ids}&random={random}&skip={skip}&pace={pace}"
+    const val SIGN_RUN = "sign/run?ids={ids}&random={random}&skip={skip}&pace={pace}&rest={rest}"
 }
 
 private data class Tab(
@@ -99,8 +99,14 @@ fun composerRoute(forumId: Long, forumName: String): String =
 fun subpostsRoute(threadId: Long, postId: ULong, forumId: Long, forumName: String): String =
     "subposts/$threadId/$postId/$forumId?forumName=${Uri.encode(forumName)}"
 
-fun signRunRoute(ids: List<Long>, randomOrder: Boolean, skipSigned: Boolean, pace: SignPace): String =
-    "sign/run?ids=${ids.joinToString(",")}&random=$randomOrder&skip=$skipSigned&pace=${pace.name}"
+fun signRunRoute(
+    ids: List<Long>,
+    randomOrder: Boolean,
+    skipSigned: Boolean,
+    pace: SignPace,
+    restEnabled: Boolean,
+): String =
+    "sign/run?ids=${ids.joinToString(",")}&random=$randomOrder&skip=$skipSigned&pace=${pace.name}&rest=$restEnabled"
 
 @Composable
 fun AppNavHost(initialDeepLink: String? = null) {
@@ -336,8 +342,8 @@ fun AppNavHost(initialDeepLink: String? = null) {
             composable(Routes.SIGN_MANAGE) {
                 SignManageScreen(
                     onBack = { navController.popBackStack() },
-                    onStart = { ids, randomOrder, skipSigned, pace ->
-                        navController.navigate(signRunRoute(ids, randomOrder, skipSigned, pace))
+                    onStart = { ids, randomOrder, skipSigned, pace, restEnabled ->
+                        navController.navigate(signRunRoute(ids, randomOrder, skipSigned, pace, restEnabled))
                     },
                 )
             }
@@ -348,6 +354,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     navArgument("random") { type = NavType.BoolType; defaultValue = true },
                     navArgument("skip") { type = NavType.BoolType; defaultValue = true },
                     navArgument("pace") { type = NavType.StringType; defaultValue = "Fast" },
+                    navArgument("rest") { type = NavType.BoolType; defaultValue = false },
                 ),
             ) { entry ->
                 val ids = entry.arguments?.getString("ids")
@@ -362,6 +369,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     randomOrder = entry.arguments?.getBoolean("random") ?: true,
                     skipSigned = entry.arguments?.getBoolean("skip") ?: true,
                     pace = pace,
+                    restEnabled = entry.arguments?.getBoolean("rest") ?: false,
                     onBack = { navController.popBackStack() },
                 )
             }

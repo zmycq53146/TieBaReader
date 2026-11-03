@@ -60,6 +60,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
+private fun ImageContent.isTallImage(): Boolean =
+    width > 0 && height > 0 && aspectRatio < Adaptive.TallImageAspectThreshold
+
 @Composable
 fun MediaGrid(
     images: List<ImageContent>,
@@ -78,6 +81,7 @@ fun MediaGrid(
                 val ratio = image.aspectRatio.coerceIn(0.45f, 2.4f)
                 val height = (maxWidth / ratio).coerceIn(140.dp, maxCellHeight)
                 val width = (height * ratio).coerceAtMost(maxWidth)
+                val tall = image.isTallImage()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -87,6 +91,8 @@ fun MediaGrid(
                         modifier = Modifier
                             .width(width)
                             .height(height),
+                        contentScale = if (tall) ContentScale.Crop else ContentScale.Fit,
+                        alignment = if (tall) Alignment.TopCenter else Alignment.Center,
                         onClick = { onImageClick(0) },
                     )
                 }
@@ -102,6 +108,7 @@ fun MediaGrid(
                         val ratio = image.aspectRatio.coerceIn(0.45f, 2.4f)
                         val height = (cellWidth / ratio).coerceIn(100.dp, maxCellHeight)
                         val width = (height * ratio).coerceAtMost(cellWidth)
+                        val tall = image.isTallImage()
                         Box(
                             Modifier.weight(1f).height(height),
                             contentAlignment = Alignment.Center,
@@ -111,6 +118,8 @@ fun MediaGrid(
                                 modifier = Modifier
                                     .width(width)
                                     .height(height),
+                                contentScale = if (tall) ContentScale.Crop else ContentScale.Fit,
+                                alignment = if (tall) Alignment.TopCenter else Alignment.Center,
                                 onClick = { onImageClick(index) },
                             )
                         }
@@ -132,6 +141,8 @@ fun MediaGrid(
                                     MediaCell(
                                         image = image,
                                         modifier = Modifier.fillMaxSize(),
+                                        contentScale = if (image.isTallImage()) ContentScale.Crop else ContentScale.Fit,
+                                        alignment = if (image.isTallImage()) Alignment.TopCenter else Alignment.Center,
                                         onClick = { onImageClick(index) },
                                     )
                                     if (index == visible.lastIndex && images.size > maxVisible) {
@@ -165,6 +176,8 @@ fun MediaGrid(
 private fun MediaCell(
     image: ImageContent,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    alignment: Alignment = Alignment.Center,
     onClick: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -180,7 +193,8 @@ private fun MediaCell(
         AsyncImage(
             model = image.thumbnailUrl ?: image.originalUrl,
             contentDescription = null,
-            contentScale = ContentScale.Fit,
+            contentScale = contentScale,
+            alignment = alignment,
             modifier = Modifier.fillMaxSize(),
         )
         if (image.isAnimated) {
@@ -244,6 +258,7 @@ fun GifImage(
     url: String,
     playing: Boolean,
     modifier: Modifier = Modifier,
+    onLoaded: (() -> Unit)? = null,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
         AsyncImage(
@@ -251,6 +266,7 @@ fun GifImage(
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = modifier,
+            onSuccess = { onLoaded?.invoke() },
         )
         return
     }
@@ -275,6 +291,9 @@ fun GifImage(
         }
     }
     var frameTick by remember(drawable) { mutableIntStateOf(0) }
+    LaunchedEffect(drawable) {
+        if (drawable != null) onLoaded?.invoke()
+    }
     LaunchedEffect(drawable, playing) {
         val animated = drawable as? AnimatedImageDrawable ?: return@LaunchedEffect
         animated.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE

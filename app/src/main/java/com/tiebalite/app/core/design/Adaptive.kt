@@ -10,6 +10,7 @@ object Adaptive {
     val ReadingMaxWidth: Dp = 760.dp
     val FeedImageMaxHeight: Dp = 320.dp
     val DetailImageMaxHeight: Dp = 520.dp
+    const val TallImageAspectThreshold: Float = 1f / 3f
 
     fun sidePadding(
         availableWidth: Dp,

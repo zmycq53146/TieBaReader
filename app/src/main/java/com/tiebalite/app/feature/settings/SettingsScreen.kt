@@ -181,6 +181,12 @@ fun SettingsScreen(
                     checked = settings.dataSaver,
                     onCheckedChange = vm::setDataSaver,
                 )
+                SettingSwitch(
+                    title = "自动加载原图",
+                    subtitle = "关闭时大图页先显示缩略图，点右上角「原」再加载；开启后进入大图页直接请求原图",
+                    checked = settings.autoLoadOriginal,
+                    onCheckedChange = vm::setAutoLoadOriginal,
+                )
             }
 
             SettingsGroup("账号互动（默认开启）") {

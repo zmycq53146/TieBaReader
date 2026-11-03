@@ -45,6 +45,7 @@ class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
                             randomOrder = signStore.randomOrder(),
                             skipSigned = signStore.skipSigned(),
                             pace = signStore.pace(),
+                            restEnabled = signStore.restEnabled(),
                             loading = false,
                             error = null,
                         )
@@ -97,6 +98,11 @@ class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
     fun setPace(pace: SignPace) {
         signStore.setPace(pace)
         _state.update { it.copy(pace = pace) }
+    }
+
+    fun setRestEnabled(enabled: Boolean) {
+        signStore.setRestEnabled(enabled)
+        _state.update { it.copy(restEnabled = enabled) }
     }
 
     fun persistSelection() {

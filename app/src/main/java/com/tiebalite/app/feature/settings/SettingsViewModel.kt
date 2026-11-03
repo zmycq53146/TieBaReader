@@ -28,4 +28,6 @@ class SettingsViewModel(private val app: TiebaApplication) : ViewModel() {
     fun setAnimationLevel(level: Int) = viewModelScope.launch { app.container.settings.setAnimationLevel(level) }
     fun setHaptics(enabled: Boolean) = viewModelScope.launch { app.container.settings.setHapticsEnabled(enabled) }
     fun setDataSaver(enabled: Boolean) = viewModelScope.launch { app.container.settings.setDataSaver(enabled) }
+    fun setAutoLoadOriginal(enabled: Boolean) =
+        viewModelScope.launch { app.container.settings.setAutoLoadOriginal(enabled) }
 }

@@ -25,6 +25,7 @@ data class AppSettings(
     val animationLevel: Int = 2,
     val hapticsEnabled: Boolean = true,
     val dataSaver: Boolean = false,
+    val autoLoadOriginal: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -41,6 +42,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setAnimationLevel(level: Int) = edit(KEY_ANIMATION, level.coerceIn(0, 2))
     suspend fun setHapticsEnabled(enabled: Boolean) = edit(KEY_HAPTICS, enabled)
     suspend fun setDataSaver(enabled: Boolean) = edit(KEY_DATA_SAVER, enabled)
+    suspend fun setAutoLoadOriginal(enabled: Boolean) = edit(KEY_AUTO_LOAD_ORIGINAL, enabled)
 
     private suspend fun <T> edit(key: Preferences.Key<T>, value: T) {
         context.settingsDataStore.edit { it[key] = value }
@@ -56,6 +58,7 @@ class SettingsStore(private val context: Context) {
         animationLevel = (this[KEY_ANIMATION] ?: 2).coerceIn(0, 2),
         hapticsEnabled = this[KEY_HAPTICS] ?: true,
         dataSaver = this[KEY_DATA_SAVER] ?: false,
+        autoLoadOriginal = this[KEY_AUTO_LOAD_ORIGINAL] ?: false,
     )
 
     private inline fun <reified T : Enum<T>> enumOr(value: String?, fallback: T): T =
@@ -71,5 +74,6 @@ class SettingsStore(private val context: Context) {
         val KEY_ANIMATION = androidx.datastore.preferences.core.intPreferencesKey("animation_level")
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
         val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
+        val KEY_AUTO_LOAD_ORIGINAL = booleanPreferencesKey("auto_load_original")
     }
 }

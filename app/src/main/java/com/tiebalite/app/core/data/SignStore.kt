@@ -61,6 +61,12 @@ class SignStore(context: Context) {
         prefs.edit().putString(KEY_PACE, pace.name).apply()
     }
 
+    fun restEnabled(): Boolean = prefs.getBoolean(KEY_REST_ENABLED, false)
+
+    fun setRestEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REST_ENABLED, enabled).apply()
+    }
+
     private fun todayKey(): String = LocalDate.now().toString()
 
     private companion object {
@@ -69,5 +75,6 @@ class SignStore(context: Context) {
         const val KEY_RANDOM_ORDER = "random_order"
         const val KEY_SKIP_SIGNED = "skip_signed"
         const val KEY_PACE = "pace"
+        const val KEY_REST_ENABLED = "rest_enabled"
     }
 }

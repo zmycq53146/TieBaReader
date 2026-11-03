@@ -28,9 +28,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.tiebalite.app.core.design.theme.LocalSignColors
 import com.tiebalite.app.core.model.Forum
-
-val SignSignedGreen = Color(0xFF2E7D32)
 
 @Composable
 fun <T> SignForumGrid(
@@ -111,7 +110,7 @@ fun SignSignedBadge(modifier: Modifier = Modifier) {
     Box(
         modifier
             .clip(RoundedCornerShape(5.dp))
-            .background(SignSignedGreen)
+            .background(LocalSignColors.current.success)
             .padding(horizontal = 4.dp, vertical = 1.dp),
     ) {
         Text(

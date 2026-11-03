@@ -1,14 +1,23 @@
 package com.tiebalite.app.feature.sign
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,20 +65,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.design.component.EmptyState
 import com.tiebalite.app.core.design.component.LoadingDots
 import com.tiebalite.app.core.design.theme.LocalAnimationLevel
+import com.tiebalite.app.core.design.theme.LocalSignColors
 import com.tiebalite.app.core.model.SignPace
 import com.tiebalite.app.navigation.appViewModel
 
@@ -80,11 +88,14 @@ fun SignRunScreen(
     randomOrder: Boolean,
     skipSigned: Boolean,
     pace: SignPace,
+    restEnabled: Boolean,
     onBack: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
-    val vm: SignRunViewModel = appViewModel(key = "sign-run-${ids.hashCode()}-$randomOrder-$skipSigned-${pace.name}") {
-        SignRunViewModel(it, ids, randomOrder, skipSigned, pace)
+    val vm: SignRunViewModel = appViewModel(
+        key = "sign-run-${ids.hashCode()}-$randomOrder-$skipSigned-${pace.name}-$restEnabled",
+    ) {
+        SignRunViewModel(it, ids, randomOrder, skipSigned, pace, restEnabled)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -173,7 +184,7 @@ fun SignRunScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item(key = "progress") { ProgressCard(state, pace) }
+                item(key = "progress") { ProgressCard(state, pace, restEnabled) }
                 item(key = "grid") {
                     SignForumGrid(state.items, minCellSize = 78.dp) { item ->
                         SignRunForumCell(
@@ -211,146 +222,208 @@ fun SignRunScreen(
 }
 
 @Composable
-private fun ProgressCard(state: SignRunUiState, pace: SignPace) {
-    val container = MaterialTheme.colorScheme.primaryContainer
-    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    val brush = Brush.horizontalGradient(
-        listOf(container, MaterialTheme.colorScheme.secondaryContainer, container),
-    )
+private fun ProgressCard(state: SignRunUiState, pace: SignPace, restEnabled: Boolean) {
+    val colors = LocalSignColors.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(24.dp)
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(brush)
-            .padding(18.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "签到进度",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = onContainer.copy(alpha = 0.8f),
-                    )
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "${(state.progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = onContainer,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "${state.doneCount}/${state.total} 个",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = onContainer.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
-                }
-                if (state.phase == SignPhase.SIGNING) {
-                    PulsingDot(onContainer)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "签到中",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = onContainer,
-                    )
-                } else if (state.phase == SignPhase.PAUSED) {
-                    Text(
-                        "已暂停",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = onContainer,
-                    )
-                }
-            }
-            SignProgressBar(state.progress)
-            Text(
-                text = statusLine(state),
-                style = MaterialTheme.typography.bodyMedium,
-                color = onContainer.copy(alpha = 0.9f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                StatChip("成功", state.successCount, onContainer, onContainer.copy(alpha = 0.7f))
-                StatChip("已签", state.alreadyCount, onContainer, onContainer.copy(alpha = 0.7f))
-                StatChip(
-                    "失败",
-                    state.failedCount,
-                    MaterialTheme.colorScheme.error,
-                    onContainer.copy(alpha = 0.7f),
-                )
-            }
-            Text(
-                text = "节奏：${pace.label}（间隔约 " +
-                    "${pace.minDelayMs.formatDelaySeconds()}~${pace.maxDelayMs.formatDelaySeconds()} 秒）",
-                style = MaterialTheme.typography.labelSmall,
-                color = onContainer.copy(alpha = 0.7f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SignProgressBar(progress: Float) {
-    val level = LocalAnimationLevel.current
-    val animated by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
-        label = "signProgress",
-    )
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(22.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)),
+            .background(Brush.verticalGradient(listOf(colors.cardTop, colors.cardBottom)))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.10f), shape)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
         Box(
             Modifier
-                .fillMaxWidth(animated)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(210.dp)
+                .background(Brush.radialGradient(listOf(colors.orbGlow, Color.Transparent))),
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "签到进度",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                StatusBadge(state.phase)
+            }
+
+            Spacer(Modifier.height(2.dp))
+            SignCooldownOrb(
+                phase = state.phase,
+                cooldownProgress = state.cooldownProgress,
+                forum = state.activeForum,
+                isCoolingDown = state.nextDelayTotalMs > 0L,
+            )
+            Spacer(Modifier.height(2.dp))
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "${(state.progress * 100).toInt()}",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = onSurface,
+                )
+                Text(
+                    "%",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "${state.doneCount}/${state.total} 个",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+
+            SignProgressBar(state.progress, sheenActive = state.phase == SignPhase.SIGNING)
+            StatusLine(state)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                StatChip("成功", state.successCount, colors.success, onSurfaceVariant)
+                StatChip("已签", state.alreadyCount, colors.successSoft, onSurfaceVariant)
+                StatChip("失败", state.failedCount, MaterialTheme.colorScheme.error, onSurfaceVariant)
+            }
+
+            Text(
+                text = "节奏：${pace.label}（间隔约 " +
+                    "${pace.minDelayMs.formatDelaySeconds()}~${pace.maxDelayMs.formatDelaySeconds()} 秒" +
+                    (if (restEnabled) "，每 ${pace.restEvery} 个休息" else "") + "）",
+                style = MaterialTheme.typography.labelSmall,
+                color = onSurfaceVariant.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(phase: SignPhase) {
+    val colors = LocalSignColors.current
+    val (label, color) = when (phase) {
+        SignPhase.SIGNING -> "签到中" to colors.ringMid
+        SignPhase.PAUSED -> "已暂停" to MaterialTheme.colorScheme.onSurfaceVariant
+        SignPhase.DONE -> "已完成" to colors.success
+        SignPhase.LOADING -> "准备中" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (phase == SignPhase.SIGNING) {
+            PulsingDot(color, size = 7.dp)
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
+    }
+}
+
+@Composable
+private fun StatusLine(state: SignRunUiState) {
+    val text = statusLine(state)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val level = LocalAnimationLevel.current
+    if (level == 0) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    } else {
+        AnimatedContent(
+            targetState = statusKey(state),
+            transitionSpec = {
+                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
+                    fadeOut(tween(140))
+            },
+            label = "statusLine",
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SignProgressBar(progress: Float, sheenActive: Boolean) {
+    val level = LocalAnimationLevel.current
+    val colors = LocalSignColors.current
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "signProgress",
+    )
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(18.dp)
+            .clip(shape)
+            .background(colors.progressTrack),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(animated.coerceIn(0f, 1f))
                 .fillMaxHeight()
                 .clip(shape),
         ) {
-            if (level == 0) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            } else {
-                val stripe = with(LocalDensity.current) { 12.dp.toPx() }
-                val span = stripe * 2f
-                val transition = rememberInfiniteTransition(label = "signBar")
-                val shift by transition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1200, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(listOf(colors.progressStart, colors.progressEnd)),
                     ),
-                    label = "shift",
-                )
-                val brush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.tertiary,
-                        MaterialTheme.colorScheme.primary,
-                    ),
-                    start = Offset(-shift * span, 0f),
-                    end = Offset(-shift * span + stripe, stripe),
-                    tileMode = TileMode.Repeated,
-                )
-                Box(Modifier.fillMaxSize().background(brush))
+            )
+            if (level > 0 && sheenActive) {
+                val shift = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        shift.snapTo(0f)
+                        shift.animateTo(1f, tween(2000, easing = LinearEasing))
+                    }
+                }
+                Canvas(Modifier.matchParentSize()) {
+                    val band = size.width * 0.5f
+                    val startX = -band + (size.width + band) * shift.value
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                colors.progressHighlight.copy(alpha = 0.45f),
+                                Color.Transparent,
+                            ),
+                            startX = startX,
+                            endX = startX + band,
+                        ),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PulsingDot(color: Color) {
+private fun PulsingDot(color: Color, size: Dp = 12.dp) {
     val level = LocalAnimationLevel.current
     val alpha = if (level == 0) {
         1f
@@ -368,7 +441,7 @@ private fun PulsingDot(color: Color) {
     }
     Box(
         Modifier
-            .size(12.dp)
+            .size(size)
             .alpha(alpha)
             .clip(CircleShape)
             .background(color),
@@ -396,6 +469,7 @@ private fun SignRunForumCell(
     onRetry: () -> Unit,
 ) {
     val level = LocalAnimationLevel.current
+    val colors = LocalSignColors.current
     val isSigning = item.status == SignStatus.SIGNING
     val pulseAlpha = if (level == 0) {
         1f
@@ -405,7 +479,7 @@ private fun SignRunForumCell(
             initialValue = 0.5f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(700, easing = FastOutSlowInEasing),
+                animation = tween(900, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "ringAlpha",
@@ -413,13 +487,13 @@ private fun SignRunForumCell(
     }
     val ringColor = when (item.status) {
         SignStatus.PENDING -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-        SignStatus.SIGNING -> MaterialTheme.colorScheme.primary
-        SignStatus.SUCCESS, SignStatus.ALREADY -> SignSignedGreen.copy(alpha = 0.85f)
+        SignStatus.SIGNING -> colors.ringMid
+        SignStatus.SUCCESS, SignStatus.ALREADY -> colors.success.copy(alpha = 0.85f)
         SignStatus.FAILED -> MaterialTheme.colorScheme.error
     }
     val statusColor = when (item.status) {
-        SignStatus.SUCCESS, SignStatus.ALREADY -> SignSignedGreen
-        SignStatus.SIGNING -> MaterialTheme.colorScheme.primary
+        SignStatus.SUCCESS, SignStatus.ALREADY -> colors.success
+        SignStatus.SIGNING -> colors.ringMid
         SignStatus.FAILED -> MaterialTheme.colorScheme.error
         SignStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -453,11 +527,11 @@ private fun SignRunForumCell(
                         .size(20.dp)
                         .alpha(pulseAlpha)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(colors.ringMid),
                 )
                 SignStatus.SUCCESS -> SignAvatarBadge(
                     icon = Icons.Outlined.Check,
-                    background = SignSignedGreen,
+                    background = colors.success,
                     tint = Color.White,
                     modifier = Modifier.align(Alignment.TopEnd),
                 )
@@ -529,11 +603,25 @@ private fun RunBottomBar(
     }
 }
 
+private fun statusKey(state: SignRunUiState): String = when (state.phase) {
+    SignPhase.LOADING -> "loading"
+    SignPhase.PAUSED -> "paused"
+    SignPhase.SIGNING -> when {
+        state.nextDelaySeconds > 0 -> "cooldown"
+        state.currentName != null -> "signing"
+        else -> "preparing"
+    }
+    SignPhase.DONE -> if (state.failedCount > 0) "done-failed" else "done-ok"
+}
+
 private fun statusLine(state: SignRunUiState): String = when (state.phase) {
     SignPhase.LOADING -> "正在准备签到…"
     SignPhase.PAUSED -> "已暂停，点击下方继续"
     SignPhase.SIGNING -> when {
-        state.nextDelaySeconds > 0 -> "${state.nextDelaySeconds} 秒后签到下一个"
+        state.nextDelaySeconds > 0 -> state.items
+            .firstOrNull { it.status == SignStatus.PENDING }
+            ?.let { "${state.nextDelaySeconds} 秒后签到：${it.forum.title}" }
+            ?: "${state.nextDelaySeconds} 秒后签到下一个"
         state.currentName != null -> "正在签到：${state.currentName}"
         else -> "准备中…"
     }

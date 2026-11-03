@@ -17,8 +17,13 @@ private const val CACHE_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
 
 object MediaShare {
-    suspend fun shareImage(context: Context, client: OkHttpClient, image: ImageContent): Boolean {
-        val file = prepareShareFile(context, client, image) ?: return false
+    suspend fun shareImage(
+        context: Context,
+        client: OkHttpClient,
+        image: ImageContent,
+        url: String? = image.bestUrl,
+    ): Boolean {
+        val file = prepareShareFile(context, client, image, url) ?: return false
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeTypeOf(file, image.isAnimated)
@@ -45,16 +50,21 @@ object MediaShare {
         }.getOrNull()
     }
 
-    suspend fun prepareShareFile(context: Context, client: OkHttpClient, image: ImageContent): File? {
-        val url = image.bestUrl?.takeIf { it.isNotBlank() } ?: return null
+    suspend fun prepareShareFile(
+        context: Context,
+        client: OkHttpClient,
+        image: ImageContent,
+        url: String? = image.bestUrl,
+    ): File? {
+        val sourceUrl = url?.takeIf { it.isNotBlank() } ?: return null
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
         cleanupOldFiles(dir)
 
-        val hash = md5(url)
+        val hash = md5(sourceUrl)
         dir.listFiles()?.firstOrNull { it.name.startsWith("$hash.") && it.length() > 0 }?.let { return it }
 
-        val bytes = downloadBytes(client, url) ?: return null
-        val extension = extensionOf(bytes, image.isAnimated, url)
+        val bytes = downloadBytes(client, sourceUrl) ?: return null
+        val extension = extensionOf(bytes, image.isAnimated, sourceUrl)
         val target = File(dir, "$hash.$extension")
         withContext(Dispatchers.IO) {
             val temp = File(dir, "$hash.tmp")

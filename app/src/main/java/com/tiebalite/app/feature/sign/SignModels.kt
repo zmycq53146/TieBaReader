@@ -37,6 +37,7 @@ data class SignManageUiState(
     val randomOrder: Boolean = true,
     val skipSigned: Boolean = true,
     val pace: SignPace = SignPace.Fast,
+    val restEnabled: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
     val message: String? = null,
@@ -55,7 +56,8 @@ data class SignManageUiState(
         get() {
             val count = targetIds.size
             if (count == 0) return 0
-            return (count * pace.averageDelayMs / 1000.0 + (count / pace.restEvery) * (pace.averageRestMs / 1000.0)).toInt()
+            val rests = if (restEnabled) (count - 1) / pace.restEvery else 0
+            return (count * pace.averageDelayMs / 1000.0 + rests * (pace.averageRestMs / 1000.0)).toInt()
         }
 }
 
@@ -63,10 +65,19 @@ data class SignRunUiState(
     val items: List<SignForumItem> = emptyList(),
     val phase: SignPhase = SignPhase.LOADING,
     val currentId: Long? = null,
-    val nextDelaySeconds: Int = 0,
+    val nextDelayTotalMs: Long = 0L,
+    val nextDelayRemainingMs: Long = 0L,
     val error: String? = null,
     val message: String? = null,
 ) {
+    val nextDelaySeconds: Int
+        get() = if (nextDelayRemainingMs <= 0L) 0 else ((nextDelayRemainingMs + 999L) / 1000L).toInt()
+    val cooldownProgress: Float
+        get() = if (nextDelayTotalMs <= 0L) {
+            0f
+        } else {
+            (nextDelayRemainingMs.toFloat() / nextDelayTotalMs).coerceIn(0f, 1f)
+        }
     val total: Int get() = items.size
     val doneCount: Int
         get() = items.count {
@@ -77,6 +88,9 @@ data class SignRunUiState(
     val failedCount: Int get() = items.count { it.status == SignStatus.FAILED }
     val progress: Float get() = if (total == 0) 0f else doneCount.toFloat() / total
     val currentName: String? get() = currentId?.let { id -> items.firstOrNull { it.forum.id == id }?.forum?.title }
+    val activeForum: Forum?
+        get() = currentId?.let { id -> items.firstOrNull { it.forum.id == id }?.forum }
+            ?: items.firstOrNull { it.status == SignStatus.PENDING }?.forum
     val isRunning: Boolean get() = phase == SignPhase.SIGNING || phase == SignPhase.PAUSED
 }
 

@@ -1,5 +1,6 @@
 package com.tiebalite.app.feature.sign
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tiebalite.app.TiebaApplication
@@ -24,6 +25,7 @@ class SignRunViewModel(
     private val randomOrder: Boolean,
     private val skipSigned: Boolean,
     private val pace: SignPace,
+    private val restEnabled: Boolean,
 ) : ViewModel() {
     private val signStore = app.container.signStore
     private val _state = MutableStateFlow(SignRunUiState())
@@ -94,7 +96,8 @@ class SignRunViewModel(
                 },
                 phase = SignPhase.DONE,
                 currentId = null,
-                nextDelaySeconds = 0,
+                nextDelayTotalMs = 0L,
+                nextDelayRemainingMs = 0L,
                 message = if (wasRunning) "已停止签到" else state.message,
             )
         }
@@ -150,7 +153,7 @@ class SignRunViewModel(
             while (currentCoroutineContext().isActive) {
                 val next = _state.value.items.firstOrNull { it.status == SignStatus.PENDING } ?: break
                 if (processed > 0) {
-                    val delayMs = if (processed % pace.restEvery == 0) {
+                    val delayMs = if (restEnabled && processed % pace.restEvery == 0) {
                         Random.nextLong(pace.restMinMs, pace.restMaxMs)
                     } else {
                         Random.nextLong(pace.minDelayMs, pace.maxDelayMs)
@@ -215,7 +218,13 @@ class SignRunViewModel(
             if (failed > 0) append("，失败 $failed 个")
         }
         _state.update {
-            it.copy(phase = SignPhase.DONE, currentId = null, nextDelaySeconds = 0, message = text)
+            it.copy(
+                phase = SignPhase.DONE,
+                currentId = null,
+                nextDelayTotalMs = 0L,
+                nextDelayRemainingMs = 0L,
+                message = text,
+            )
         }
     }
 
@@ -231,19 +240,30 @@ class SignRunViewModel(
     }
 
     private suspend fun waitWithCountdown(millis: Long): Boolean {
-        var remaining = (millis / 1000).toInt().coerceAtLeast(1)
-        while (remaining > 0) {
-            if (!currentCoroutineContext().isActive) return false
-            _state.update { it.copy(nextDelaySeconds = remaining) }
-            delay(1000)
-            remaining--
+        val total = millis.coerceAtLeast(1L)
+        val startedAt = SystemClock.elapsedRealtime()
+        _state.update { it.copy(nextDelayTotalMs = total, nextDelayRemainingMs = total) }
+        var lastRemaining = total
+        while (true) {
+            if (!currentCoroutineContext().isActive) {
+                _state.update { it.copy(nextDelayTotalMs = 0L, nextDelayRemainingMs = 0L) }
+                return false
+            }
+            val remaining = (total - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
+            if (remaining != lastRemaining) {
+                lastRemaining = remaining
+                _state.update { it.copy(nextDelayRemainingMs = remaining) }
+            }
+            if (remaining <= 0L) break
+            delay(COUNTDOWN_TICK_MS)
         }
-        _state.update { it.copy(nextDelaySeconds = 0) }
+        _state.update { it.copy(nextDelayTotalMs = 0L, nextDelayRemainingMs = 0L) }
         return true
     }
 
     private companion object {
         const val MAX_CONSECUTIVE_FAILURES = 3
         const val NETWORK_RETRY_DELAY_MS = 10_000L
+        const val COUNTDOWN_TICK_MS = 100L
     }
 }

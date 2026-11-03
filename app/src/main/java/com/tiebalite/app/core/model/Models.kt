@@ -32,6 +32,7 @@ data class ImageContent(
     val isAnimated: Boolean = false,
 ) {
     val bestUrl: String? get() = originalUrl ?: thumbnailUrl
+    val hasOriginal: Boolean get() = !originalUrl.isNullOrBlank() && originalUrl != thumbnailUrl
     val aspectRatio: Float
         get() = if (width > 0 && height > 0) width.toFloat() / height else 4f / 3f
 }

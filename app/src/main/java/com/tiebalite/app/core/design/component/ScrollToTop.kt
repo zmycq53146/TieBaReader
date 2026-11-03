@@ -258,16 +258,25 @@ private fun ScrollToTopFab(
                         accumulated = (accumulated + delta)
                             .coerceIn(-indexStep, indexStep)
                         val awayFromTop = sample.index > 0 || sample.offset > thresholdPx
-                        if (awayFromTop && sample.scrolling && accumulated >= hysteresisPx) {
-                            accumulated = 0f
-                            hideJob?.cancel()
-                            hideJob = null
-                            visible = true
-                        } else if (accumulated <= -hysteresisPx) {
-                            accumulated = 0f
-                            hideJob?.cancel()
-                            hideJob = null
-                            visible = false
+                        when {
+                            !awayFromTop -> {
+                                accumulated = 0f
+                                hideJob?.cancel()
+                                hideJob = null
+                                visible = false
+                            }
+                            sample.scrolling && accumulated <= -hysteresisPx -> {
+                                accumulated = 0f
+                                hideJob?.cancel()
+                                hideJob = null
+                                visible = true
+                            }
+                            accumulated >= hysteresisPx -> {
+                                accumulated = 0f
+                                hideJob?.cancel()
+                                hideJob = null
+                                visible = false
+                            }
                         }
                     }
                 }

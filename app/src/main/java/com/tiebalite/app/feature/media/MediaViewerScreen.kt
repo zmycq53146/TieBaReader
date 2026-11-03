@@ -9,19 +9,23 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Download
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,22 +65,39 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.maxBitmapSize
+import coil3.size.Precision
+import coil3.size.Size
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
+import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.GifBadge
 import com.tiebalite.app.core.design.component.GifImage
+import com.tiebalite.app.core.design.component.shareImageLink
 import com.tiebalite.app.core.model.GifPolicy
 import com.tiebalite.app.core.model.ImageContent
 import com.tiebalite.app.core.share.MediaSave
 import com.tiebalite.app.core.share.MediaShare
-import kotlinx.coroutines.delay
+import kotlin.math.min
+import kotlin.math.sqrt
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+private const val ORIGINAL_MAX_PIXELS = 12_000_000L
+
+private data class PendingSave(
+    val image: ImageContent,
+    val url: String?,
+    val original: Boolean,
+)
 
 class MediaViewerViewModel(application: TiebaApplication) : ViewModel() {
     val settings = application.container.settings.settings.stateIn(
@@ -106,39 +130,77 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     var sharing by remember { mutableStateOf(false) }
     val currentImage = data.images.getOrNull(pagerState.currentPage)
 
+    var originalPage by remember { mutableIntStateOf(-1) }
+    var originalReady by remember { mutableStateOf(false) }
+    var originalFailed by remember { mutableStateOf(false) }
+    var originalAttempt by remember { mutableIntStateOf(0) }
+
+    val showingOriginal = originalPage == pagerState.currentPage && originalReady
+    val displayedUrl = if (showingOriginal) {
+        currentImage?.originalUrl ?: currentImage?.thumbnailUrl
+    } else {
+        currentImage?.thumbnailUrl ?: currentImage?.originalUrl
+    }
+
     LaunchedEffect(pagerState.currentPage) {
         scale = 1f
         offset = Offset.Zero
         playing = shouldAutoPlayGif(context, settings.gifPolicy)
     }
 
-    var pendingSave by remember { mutableStateOf<ImageContent?>(null) }
+    LaunchedEffect(pagerState.currentPage, settings.autoLoadOriginal) {
+        val image = data.images.getOrNull(pagerState.currentPage)
+        originalPage = if (settings.autoLoadOriginal && image?.hasOriginal == true) {
+            pagerState.currentPage
+        } else {
+            -1
+        }
+        originalReady = false
+        originalFailed = false
+    }
 
-    val performSave: (ImageContent) -> Unit = { image ->
+    var pendingSave by remember { mutableStateOf<PendingSave?>(null) }
+
+    val performSave: (ImageContent, String?, Boolean) -> Unit = { image, url, original ->
         scope.launch {
             saving = true
             val ok = runCatching {
-                val url = image.bestUrl ?: return@runCatching false
-                val bytes = MediaShare.downloadBytes(app.container.client.httpClient, url)
+                val target = url?.takeIf { it.isNotBlank() } ?: return@runCatching false
+                val bytes = MediaShare.downloadBytes(app.container.client.httpClient, target)
                     ?: return@runCatching false
-                val extension = MediaShare.extensionOf(bytes, image.isAnimated, url)
+                val extension = MediaShare.extensionOf(bytes, image.isAnimated, target)
                 val fileName = "tieba_${System.currentTimeMillis()}.$extension"
                 MediaSave.saveImage(context, bytes, fileName, MediaShare.mimeTypeOf(extension))
             }.getOrDefault(false)
             saving = false
             snackbar.showSnackbar(
-                if (ok) "已保存到 Pictures/${MediaSave.ALBUM_NAME}" else "保存失败",
+                when {
+                    !ok -> "保存失败"
+                    original -> "已保存原图"
+                    else -> "已保存预览图"
+                },
             )
+        }
+    }
+
+    val performShare: (ImageContent, String?) -> Unit = { image, url ->
+        scope.launch {
+            sharing = true
+            val ok = runCatching {
+                MediaShare.shareImage(context, app.container.client.httpClient, image, url)
+            }.getOrDefault(false)
+            sharing = false
+            if (!ok) snackbar.showSnackbar("分享失败")
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val image = pendingSave
+        val pending = pendingSave
         pendingSave = null
-        if (granted && image != null) {
-            performSave(image)
+        if (granted && pending != null) {
+            performSave(pending.image, pending.url, pending.original)
         } else if (!granted) {
             scope.launch { snackbar.showSnackbar("未授予存储权限，无法保存") }
         }
@@ -150,11 +212,17 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        "${pagerState.currentPage + 1} / ${data.images.size}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "${pagerState.currentPage + 1} / ${data.images.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        QualityTag(if (showingOriginal) "原图" else "预览")
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = {
@@ -164,7 +232,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (currentImage?.isAnimated == true) {
+                    if (currentImage?.isAnimated == true && showingOriginal) {
                         IconButton(onClick = { playing = !playing }) {
                             Icon(
                                 if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -177,20 +245,39 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                         enabled = !sharing,
                         onClick = {
                             val image = currentImage ?: return@IconButton
-                            scope.launch {
-                                sharing = true
-                                val ok = runCatching {
-                                    MediaShare.shareImage(context, app.container.client.httpClient, image)
-                                }.getOrDefault(false)
-                                sharing = false
-                                if (!ok) snackbar.showSnackbar("分享失败")
-                            }
+                            performShare(image, displayedUrl)
                         },
                     ) {
                         if (sharing) {
                             CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Outlined.Share, contentDescription = "分享", tint = Color.White)
+                        }
+                    }
+                    val wantsOriginal = originalPage == pagerState.currentPage
+                    val originalLoading = wantsOriginal && !originalReady && !originalFailed
+                    val canLoadOriginal = currentImage?.hasOriginal == true
+                    IconButton(
+                        enabled = canLoadOriginal && !originalLoading,
+                        onClick = {
+                            if (originalFailed) originalAttempt++
+                            originalFailed = false
+                            originalPage = pagerState.currentPage
+                        },
+                    ) {
+                        if (originalLoading) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                "原",
+                                color = when {
+                                    !canLoadOriginal -> Color.White.copy(alpha = 0.35f)
+                                    wantsOriginal && originalReady -> MaterialTheme.colorScheme.primary
+                                    else -> Color.White
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                     IconButton(
@@ -203,10 +290,10 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                                     Manifest.permission.WRITE_EXTERNAL_STORAGE,
                                 ) != PackageManager.PERMISSION_GRANTED
                             if (needsPermission) {
-                                pendingSave = image
+                                pendingSave = PendingSave(image, displayedUrl, showingOriginal)
                                 permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                             } else {
-                                performSave(image)
+                                performSave(image, displayedUrl, showingOriginal)
                             }
                         },
                     ) {
@@ -228,52 +315,160 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                 userScrollEnabled = scale <= 1.01f,
             ) { page ->
                 val image = data.images[page]
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(page, scale) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    if (scale > 1f) {
-                                        scale = 1f
-                                        offset = Offset.Zero
-                                    } else {
-                                        scale = 2.5f
-                                    }
+                var menuExpanded by remember { mutableStateOf(false) }
+                var menuPosition by remember { mutableStateOf(Offset.Zero) }
+                var aspectKnown by remember(page) {
+                    mutableStateOf(image.width > 0 && image.height > 0)
+                }
+                var aspect by remember(page) {
+                    mutableFloatStateOf(
+                        if (image.width > 0 && image.height > 0) {
+                            image.width.toFloat() / image.height
+                        } else {
+                            0f
+                        },
+                    )
+                }
+                var previewLoading by remember(page) { mutableStateOf(true) }
+
+                val pageOriginal = originalPage == page
+                val pageOriginalReady = pageOriginal && originalReady
+                val isLongImage = aspect > 0f && aspect < Adaptive.TallImageAspectThreshold
+                val previewUrl = image.thumbnailUrl ?: image.originalUrl
+                val previewRequest = remember(context, previewUrl) {
+                    previewUrl?.let {
+                        ImageRequest.Builder(context)
+                            .data(it)
+                            .precision(Precision.INEXACT)
+                            .build()
+                    }
+                }
+                val originalUrl = image.originalUrl
+                val originalRequestModel = remember(context, originalUrl, image.width, image.height, aspect, originalAttempt) {
+                    originalRequest(context, image, aspect, originalAttempt)
+                }
+                val pageUrl = if (pageOriginalReady) {
+                    originalUrl ?: previewUrl
+                } else {
+                    previewUrl ?: originalUrl
+                }
+                val scrollState = rememberScrollState()
+                val openMenu: (Offset) -> Unit = { position ->
+                    menuPosition = position
+                    menuExpanded = true
+                }
+
+                val previewCallbacks = PreviewCallbacks(
+                    onLoading = { previewLoading = true },
+                    onLoaded = { width, height ->
+                        previewLoading = false
+                        if (!aspectKnown && width > 0 && height > 0) {
+                            aspect = width.toFloat() / height
+                            aspectKnown = true
+                        }
+                    },
+                    onError = { previewLoading = false },
+                )
+                val onOriginalLoaded: () -> Unit = { originalReady = true }
+                val onOriginalError: () -> Unit = {
+                    originalFailed = true
+                    scope.launch { snackbar.showSnackbar("原图加载失败") }
+                }
+
+                LaunchedEffect(pagerState.currentPage) {
+                    scrollState.scrollTo(0)
+                }
+
+                Box(Modifier.fillMaxSize()) {
+                    if (isLongImage) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(page) {
+                                    detectTapGestures(onLongPress = openMenu)
                                 },
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(scrollState),
+                            ) {
+                                ViewerMediaLayer(
+                                    image = image,
+                                    previewRequest = previewRequest,
+                                    originalUrl = originalUrl,
+                                    originalRequest = originalRequestModel,
+                                    showOriginal = pageOriginal,
+                                    originalReady = originalReady,
+                                    playing = playing,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(aspect),
+                                    previewCallbacks = previewCallbacks,
+                                    onOriginalLoaded = onOriginalLoaded,
+                                    onOriginalError = onOriginalError,
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(page, scale) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (scale > 1f) {
+                                                scale = 1f
+                                                offset = Offset.Zero
+                                            } else {
+                                                scale = 2.5f
+                                            }
+                                        },
+                                        onLongPress = openMenu,
+                                    )
+                                }
+                                .transformable(
+                                    state = rememberTransformableState { zoomChange, panChange, _ ->
+                                        val next = (scale * zoomChange).coerceIn(1f, 5f)
+                                        scale = next
+                                        offset = if (next > 1f) offset + panChange else Offset.Zero
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ViewerMediaLayer(
+                                image = image,
+                                previewRequest = previewRequest,
+                                originalUrl = originalUrl,
+                                originalRequest = originalRequestModel,
+                                showOriginal = pageOriginal,
+                                originalReady = originalReady,
+                                playing = playing,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationX = offset.x
+                                        translationY = offset.y
+                                    },
+                                previewCallbacks = previewCallbacks,
+                                onOriginalLoaded = onOriginalLoaded,
+                                onOriginalError = onOriginalError,
                             )
                         }
-                        .transformable(
-                            state = rememberTransformableState { zoomChange, panChange, _ ->
-                                val next = (scale * zoomChange).coerceIn(1f, 5f)
-                                scale = next
-                                offset = if (next > 1f) offset + panChange else Offset.Zero
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val mediaModifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        }
-                    if (image.isAnimated) {
-                        GifImage(
-                            url = image.originalUrl ?: image.thumbnailUrl.orEmpty(),
-                            playing = playing,
-                            modifier = mediaModifier,
-                        )
-                    } else {
-                        AsyncImage(
-                            model = image.originalUrl ?: image.thumbnailUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = mediaModifier,
+                    }
+
+                    if (previewLoading && !pageOriginalReady) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center).size(36.dp),
+                            color = Color.White,
+                            strokeWidth = 3.dp,
                         )
                     }
+
                     if (image.isAnimated) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.45f),
@@ -287,12 +482,51 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             ) {
                                 GifBadge()
                                 Text(
-                                    if (playing) "GIF 播放中" else "GIF 已暂停",
+                                    when {
+                                        !pageOriginalReady -> "GIF 预览"
+                                        playing -> "GIF 播放中"
+                                        else -> "GIF 已暂停"
+                                    },
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
+                        }
+                    }
+
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(menuPosition.x.toInt(), menuPosition.y.toInt())
+                            },
+                    ) {
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("保存图片") },
+                                onClick = {
+                                    menuExpanded = false
+                                    performSave(image, pageUrl, pageOriginalReady)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("分享图片") },
+                                onClick = {
+                                    menuExpanded = false
+                                    performShare(image, pageUrl)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("分享链接") },
+                                onClick = {
+                                    menuExpanded = false
+                                    shareImageLink(context, image.bestUrl)
+                                },
+                            )
                         }
                     }
                 }
@@ -303,6 +537,142 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     LaunchedEffect(settings.gifPolicy) {
         playing = shouldAutoPlayGif(context, settings.gifPolicy)
     }
+}
+
+private data class PreviewCallbacks(
+    val onLoading: () -> Unit,
+    val onLoaded: (Int, Int) -> Unit,
+    val onError: () -> Unit,
+)
+
+@Composable
+private fun ViewerMediaLayer(
+    image: ImageContent,
+    previewRequest: ImageRequest?,
+    originalUrl: String?,
+    originalRequest: ImageRequest?,
+    showOriginal: Boolean,
+    originalReady: Boolean,
+    playing: Boolean,
+    contentScale: ContentScale,
+    modifier: Modifier,
+    previewCallbacks: PreviewCallbacks,
+    onOriginalLoaded: () -> Unit,
+    onOriginalError: () -> Unit,
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (image.isAnimated) {
+            if (showOriginal && originalUrl != null) {
+                if (!originalReady) {
+                    ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
+                }
+                GifImage(
+                    url = originalUrl,
+                    playing = playing,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (originalReady) 1f else 0f },
+                    onLoaded = onOriginalLoaded,
+                )
+            } else {
+                ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
+            }
+            return@Box
+        }
+
+        if (showOriginal && originalRequest != null) {
+            if (!originalReady) {
+                ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
+            }
+            AsyncImage(
+                model = originalRequest,
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (originalReady) 1f else 0f },
+                onSuccess = { onOriginalLoaded() },
+                onError = { onOriginalError() },
+            )
+        } else {
+            ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
+        }
+    }
+}
+
+@Composable
+private fun ViewerPreviewImage(
+    request: ImageRequest?,
+    contentScale: ContentScale,
+    modifier: Modifier,
+    callbacks: PreviewCallbacks,
+) {
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = contentScale,
+        modifier = modifier,
+        onLoading = { callbacks.onLoading() },
+        onSuccess = { state ->
+            callbacks.onLoaded(state.result.image.width, state.result.image.height)
+        },
+        onError = { callbacks.onError() },
+    )
+}
+
+@Composable
+private fun QualityTag(label: String) {
+    Surface(
+        color = if (label == "原图") {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        } else {
+            Color.White.copy(alpha = 0.16f)
+        },
+        shape = RoundedCornerShape(50),
+    ) {
+        Text(
+            label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+private fun originalRequest(
+    context: Context,
+    image: ImageContent,
+    aspect: Float,
+    attempt: Int,
+): ImageRequest? {
+    val url = image.originalUrl ?: return null
+    return ImageRequest.Builder(context)
+        .data(url)
+        .size(originalRequestSize(image.width, image.height, aspect))
+        .maxBitmapSize(Size.ORIGINAL)
+        .precision(Precision.INEXACT)
+        .allowHardware(false)
+        .memoryCacheKeyExtra("original_attempt", attempt.toString())
+        .build()
+}
+
+private fun originalRequestSize(width: Int, height: Int, aspect: Float): Size {
+    val budget = min(ORIGINAL_MAX_PIXELS, Runtime.getRuntime().maxMemory() / 32)
+    if (width > 0 && height > 0) {
+        val pixels = width.toLong() * height.toLong()
+        if (pixels <= budget) return Size(width, height)
+        val factor = sqrt(budget.toDouble() / pixels.toDouble())
+        return Size(
+            (width * factor).toInt().coerceAtLeast(1),
+            (height * factor).toInt().coerceAtLeast(1),
+        )
+    }
+    if (aspect > 0f) {
+        val targetWidth = sqrt(budget.toDouble() * aspect).toInt().coerceAtLeast(1)
+        val targetHeight = (targetWidth / aspect).toInt().coerceAtLeast(1)
+        return Size(targetWidth, targetHeight)
+    }
+    return Size.ORIGINAL
 }
 
 private fun shouldAutoPlayGif(context: Context, policy: GifPolicy): Boolean = when (policy) {
