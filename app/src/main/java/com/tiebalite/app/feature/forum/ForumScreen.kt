@@ -38,13 +38,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.tiebalite.app.core.design.component.CompactTopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +69,7 @@ import com.tiebalite.app.core.design.displayForumName
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.component.ErrorState
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.PinnedThreadsSection
 import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.SkeletonThreadCard
 import com.tiebalite.app.core.design.component.ThreadCard
@@ -96,19 +100,26 @@ fun ForumScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
     val settings by app.container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val collapsePinned = settings.collapsePinnedThreads
+    val pinnedThreads = remember(state.threads) { state.threads.filter { it.isTop } }
+    val feedThreads = remember(state.threads, collapsePinned) {
+        if (collapsePinned) state.threads.filterNot { it.isTop } else state.threads
+    }
+    val hasPinnedSection = collapsePinned && pinnedThreads.isNotEmpty()
+    var pinnedExpanded by rememberSaveable(forumName) { mutableStateOf(false) }
     val listState = rememberLazyStaggeredGridState()
     val scrollToTopState = rememberScrollToTopState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
-    LaunchedEffect(listState, state.threads.size) {
+    LaunchedEffect(listState, feedThreads.size) {
         snapshotFlow {
             listState.isScrollInProgress to (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0)
         }
             .distinctUntilChanged()
             .collect { (scrolling, last) ->
-                if (scrolling && state.threads.isNotEmpty() && last >= state.threads.lastIndex + 2) {
+                if (scrolling && feedThreads.isNotEmpty() && last >= feedThreads.lastIndex + 2) {
                     vm.loadMore()
                 }
             }
@@ -126,7 +137,7 @@ fun ForumScreen(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (!useRail) TopAppBar(
+                if (!useRail) CompactTopAppBar(
                     modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -260,7 +271,25 @@ fun ForumScreen(
                                                 )
                                             }
                                         }
-                                        if (state.threads.isEmpty()) {
+                                        if (hasPinnedSection) {
+                                            item(key = "pinned", span = StaggeredGridItemSpan.FullLine) {
+                                                PinnedThreadsSection(
+                                                    pinned = pinnedThreads,
+                                                    expanded = pinnedExpanded,
+                                                    onToggleExpanded = { pinnedExpanded = !pinnedExpanded },
+                                                    onClick = { thread ->
+                                                        onOpenThread(thread.id, thread.forumId ?: state.forum.id, null)
+                                                    },
+                                                    onCopyLink = { thread ->
+                                                        clipboard.setText(AnnotatedString(threadLink(thread.id)))
+                                                        scope.launch { snackbar.showSnackbar("链接已复制") }
+                                                    },
+                                                    onBlockForum = vm::blockForum,
+                                                    onBlockUser = vm::blockUser,
+                                                )
+                                            }
+                                        }
+                                        if (feedThreads.isEmpty() && !hasPinnedSection) {
                                             item(span = StaggeredGridItemSpan.FullLine) {
                                                 Text(
                                                     "这个吧暂时没有可显示的帖子",
@@ -270,7 +299,7 @@ fun ForumScreen(
                                                 )
                                             }
                                         }
-                                        itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
+                                        itemsIndexed(feedThreads, key = { _, item -> item.id }) { _, thread ->
                                             ThreadCard(
                                                 thread = thread,
                                                 onClick = { onOpenThread(thread.id, thread.forumId ?: state.forum.id, null) },
@@ -294,7 +323,7 @@ fun ForumScreen(
                                                     LoadingDots()
                                                 }
                                             }
-                                        } else if (!state.hasMore && state.threads.isNotEmpty()) {
+                                        } else if (!state.hasMore && feedThreads.isNotEmpty()) {
                                             item(span = StaggeredGridItemSpan.FullLine) {
                                                 Text(
                                                     "没有更多了",

@@ -28,7 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.tiebalite.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +80,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            CompactTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
@@ -125,6 +125,12 @@ fun SettingsScreen(
                     subtitle = "点赞、开关和保存成功时轻微振动",
                     checked = settings.hapticsEnabled,
                     onCheckedChange = vm::setHaptics,
+                )
+                SettingSwitch(
+                    title = "折叠置顶帖",
+                    subtitle = "进吧时将置顶帖收纳为一行，点击展开；关闭后保持完整卡片",
+                    checked = settings.collapsePinnedThreads,
+                    onCheckedChange = vm::setCollapsePinnedThreads,
                 )
             }
 

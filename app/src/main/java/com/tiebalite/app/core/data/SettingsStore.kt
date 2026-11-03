@@ -24,6 +24,7 @@ data class AppSettings(
     val autoSignEnabled: Boolean = false,
     val animationLevel: Int = 2,
     val hapticsEnabled: Boolean = true,
+    val collapsePinnedThreads: Boolean = true,
     val dataSaver: Boolean = false,
     val autoLoadOriginal: Boolean = false,
     val imageWatermarkEnabled: Boolean = false,
@@ -42,6 +43,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setAutoSignEnabled(enabled: Boolean) = edit(KEY_AUTO_SIGN, enabled)
     suspend fun setAnimationLevel(level: Int) = edit(KEY_ANIMATION, level.coerceIn(0, 2))
     suspend fun setHapticsEnabled(enabled: Boolean) = edit(KEY_HAPTICS, enabled)
+    suspend fun setCollapsePinnedThreads(enabled: Boolean) = edit(KEY_COLLAPSE_PINNED, enabled)
     suspend fun setDataSaver(enabled: Boolean) = edit(KEY_DATA_SAVER, enabled)
     suspend fun setAutoLoadOriginal(enabled: Boolean) = edit(KEY_AUTO_LOAD_ORIGINAL, enabled)
     suspend fun setImageWatermarkEnabled(enabled: Boolean) = edit(KEY_IMAGE_WATERMARK, enabled)
@@ -59,6 +61,7 @@ class SettingsStore(private val context: Context) {
         autoSignEnabled = this[KEY_AUTO_SIGN] ?: false,
         animationLevel = (this[KEY_ANIMATION] ?: 2).coerceIn(0, 2),
         hapticsEnabled = this[KEY_HAPTICS] ?: true,
+        collapsePinnedThreads = this[KEY_COLLAPSE_PINNED] ?: true,
         dataSaver = this[KEY_DATA_SAVER] ?: false,
         autoLoadOriginal = this[KEY_AUTO_LOAD_ORIGINAL] ?: false,
         imageWatermarkEnabled = this[KEY_IMAGE_WATERMARK] ?: false,
@@ -76,6 +79,7 @@ class SettingsStore(private val context: Context) {
         val KEY_AUTO_SIGN = booleanPreferencesKey("auto_sign_enabled")
         val KEY_ANIMATION = androidx.datastore.preferences.core.intPreferencesKey("animation_level")
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
+        val KEY_COLLAPSE_PINNED = booleanPreferencesKey("collapse_pinned_threads")
         val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
         val KEY_AUTO_LOAD_ORIGINAL = booleanPreferencesKey("auto_load_original")
         val KEY_IMAGE_WATERMARK = booleanPreferencesKey("image_watermark_enabled")

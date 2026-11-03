@@ -155,32 +155,52 @@ fun ThreadCard(
             }
         }
 
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+        ThreadActionsMenu(
+            expanded = menuExpanded,
+            onDismiss = { menuExpanded = false },
+            thread = thread,
+            onBlockForum = onBlockForum,
+            onBlockUser = onBlockUser,
+            onCopyLink = onCopyLink,
+        )
+    }
+}
+
+@Composable
+fun ThreadActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    thread: ThreadSummary,
+    onBlockForum: (String) -> Unit = {},
+    onBlockUser: (Long) -> Unit = {},
+    onCopyLink: () -> Unit = {},
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("复制帖子链接") },
+            onClick = {
+                onDismiss()
+                onCopyLink()
+            },
+        )
+        val forumName = thread.forumName
+        if (!forumName.isNullOrBlank()) {
             DropdownMenuItem(
-                text = { Text("复制帖子链接") },
+                text = { Text("屏蔽此吧") },
                 onClick = {
-                    menuExpanded = false
-                    onCopyLink()
+                    onDismiss()
+                    onBlockForum(forumName)
                 },
             )
-            if (!thread.forumName.isNullOrBlank()) {
-                DropdownMenuItem(
-                    text = { Text("屏蔽此吧") },
-                    onClick = {
-                        menuExpanded = false
-                        onBlockForum(thread.forumName)
-                    },
-                )
-            }
-            if (thread.author.id > 0) {
-                DropdownMenuItem(
-                    text = { Text("屏蔽此用户") },
-                    onClick = {
-                        menuExpanded = false
-                        onBlockUser(thread.author.id)
-                    },
-                )
-            }
+        }
+        if (thread.author.id > 0) {
+            DropdownMenuItem(
+                text = { Text("屏蔽此用户") },
+                onClick = {
+                    onDismiss()
+                    onBlockUser(thread.author.id)
+                },
+            )
         }
     }
 }

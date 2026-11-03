@@ -55,7 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.tiebalite.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -218,7 +218,7 @@ fun ThreadScreen(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (!useRail) TopAppBar(
+                if (!useRail) CompactTopAppBar(
                     modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
                     navigationIcon = {
                         IconButton(onClick = onBack) {
