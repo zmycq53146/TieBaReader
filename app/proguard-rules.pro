@@ -1,4 +1,4 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
--keep class com.tiebalite.app.core.protocol.** { *; }
+-keep class com.tiebareader.app.core.protocol.** { *; }

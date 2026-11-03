@@ -8,16 +8,16 @@ plugins {
 }
 
 android {
-    namespace = "com.tiebalite.app"
+    namespace = "com.tiebareader.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.tiebalite.app"
+        applicationId = "com.tiebareader.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.2.14"
+        versionCode = 27
+        versionName = "0.2.15"
 
         vectorDrawables.useSupportLibrary = true
     }
@@ -25,13 +25,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        }
     }
 
     compileOptions {

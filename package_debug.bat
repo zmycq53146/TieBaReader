@@ -2,10 +2,10 @@
 setlocal
 cd /d "%~dp0"
 
-set "APP_NAME=TiebaLite"
+set "APP_NAME=TiebaReader"
 set "GRADLE_FILE=app\build.gradle.kts"
 set "GRADLE_BACKUP=app\build.gradle.kts.bak"
-set "VERSION_TMP=%TEMP%\tiebalite_version.txt"
+set "VERSION_TMP=%TEMP%\tiebareader_version.txt"
 
 echo [1/3] Bumping version...
 copy /y "%GRADLE_FILE%" "%GRADLE_BACKUP%" >nul

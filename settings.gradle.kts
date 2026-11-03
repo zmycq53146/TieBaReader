@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TiebaLite"
+rootProject.name = "TiebaReader"
 include(":app", ":protocol")
