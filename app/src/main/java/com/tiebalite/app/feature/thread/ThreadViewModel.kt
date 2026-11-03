@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.blocksPost
+import com.tiebalite.app.core.model.LikeObjectType
 import com.tiebalite.app.core.model.Post
 import com.tiebalite.app.core.model.ThreadPage
 import com.tiebalite.app.core.model.ThreadReplySort
@@ -110,18 +111,30 @@ class ThreadViewModel(
                 return@launch
             }
             _state.update { it.copy(likingPostId = post.id) }
-            runCatching { app.container.client.agree(account, threadId, post.id, post.isLiked) }
+            val toLike = !post.isLiked
+            val objectType = if (post.floor == 1) LikeObjectType.Thread else LikeObjectType.Post
+            runCatching { app.container.client.agree(account, threadId, post.id, objectType, toLike) }
                 .onSuccess {
                     _state.update { state ->
                         val page = state.page ?: return@update state
-                        val delta = if (post.isLiked) -1 else 1
+                        val delta = if (toLike) 1 else -1
                         state.copy(
                             likingPostId = null,
                             page = page.copy(
+                                mainPost = page.mainPost?.let { item ->
+                                    if (item.id == post.id) {
+                                        item.copy(
+                                            isLiked = toLike,
+                                            likeCount = (item.likeCount + delta).coerceAtLeast(0),
+                                        )
+                                    } else {
+                                        item
+                                    }
+                                },
                                 posts = page.posts.map { item ->
                                     if (item.id == post.id) {
                                         item.copy(
-                                            isLiked = !post.isLiked,
+                                            isLiked = toLike,
                                             likeCount = (item.likeCount + delta).coerceAtLeast(0),
                                         )
                                     } else {

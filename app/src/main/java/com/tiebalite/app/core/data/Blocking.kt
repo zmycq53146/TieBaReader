@@ -27,7 +27,7 @@ fun Collection<BlockEntity>.blocksPost(post: Post): Boolean {
             is ContentBlock.Text -> block.text
             is ContentBlock.Link -> block.text
             is ContentBlock.Mention -> block.name
-            is ContentBlock.Emoticon -> block.code
+            is ContentBlock.Emoticon -> block.name ?: block.code
             else -> ""
         }
     }.lowercase()

@@ -40,7 +40,11 @@ data class ImageContent(
 sealed interface ContentBlock {
     data class Text(val text: String) : ContentBlock
     data class Link(val text: String, val url: String?) : ContentBlock
-    data class Emoticon(val code: String) : ContentBlock
+    data class Emoticon(
+        val code: String,
+        val name: String? = null,
+        val imageUrl: String? = null,
+    ) : ContentBlock
     data class Mention(val name: String, val uid: Long?) : ContentBlock
     data class Image(val content: ImageContent) : ContentBlock
     data class Video(val coverUrl: String?, val webUrl: String?) : ContentBlock
@@ -71,7 +75,7 @@ data class ThreadSummary(
             is ContentBlock.Text -> block.text
             is ContentBlock.Link -> block.text
             is ContentBlock.Mention -> "@${block.name}"
-            is ContentBlock.Emoticon -> block.code
+            is ContentBlock.Emoticon -> TiebaEmoticon.label(block)
             is ContentBlock.Voice -> "[语音]"
             is ContentBlock.Video -> "[视频]"
             is ContentBlock.Image -> ""
@@ -93,6 +97,12 @@ data class Post(
     val previewSubposts: List<Subpost> = emptyList(),
 ) {
     val images: List<ImageContent> get() = blocks.mapNotNull { (it as? ContentBlock.Image)?.content }
+}
+
+enum class LikeObjectType(val protocolValue: Int) {
+    Post(1),
+    Subpost(2),
+    Thread(3),
 }
 
 data class Subpost(

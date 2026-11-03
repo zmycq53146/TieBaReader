@@ -104,6 +104,7 @@ private val DarkSignColors = SignColors(
 
 val LocalAnimationLevel = staticCompositionLocalOf { 2 }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
+val LocalDarkTheme = staticCompositionLocalOf { false }
 val LocalSignColors = staticCompositionLocalOf { LightSignColors }
 
 @Composable
@@ -121,6 +122,7 @@ fun TiebaLiteTheme(
     CompositionLocalProvider(
         LocalAnimationLevel provides animationLevel,
         LocalHapticsEnabled provides hapticsEnabled,
+        LocalDarkTheme provides dark,
         LocalSignColors provides if (dark) DarkSignColors else LightSignColors,
     ) {
         MaterialTheme(

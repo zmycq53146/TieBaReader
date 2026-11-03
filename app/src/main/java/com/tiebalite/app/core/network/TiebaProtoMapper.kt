@@ -1,5 +1,7 @@
 package com.tiebalite.app.core.network
 
+import android.util.Log
+import com.tiebalite.app.BuildConfig
 import com.tiebalite.app.core.model.ContentBlock
 import com.tiebalite.app.core.model.Forum
 import com.tiebalite.app.core.model.ForumPage
@@ -259,7 +261,7 @@ object TiebaProtoMapper {
     private fun blocks(content: PbContent): List<ContentBlock> = when (content.type) {
         0, 9, 27 -> content.text.takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Text(it)) }.orEmpty()
         1 -> listOf(ContentBlock.Link(content.text, TiebaRemoteUrl.normalize(content.link)))
-        2 -> firstNonBlank(content.c, content.text).takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Emoticon(it)) }.orEmpty()
+        2, 11 -> emoticon(content)?.let(::listOf).orEmpty()
         3, 20 -> image(content)?.let(::listOf).orEmpty()
         4 -> listOf(ContentBlock.Mention(content.text, content.uid.takeIf { it != 0L }))
         5 -> listOf(
@@ -269,7 +271,29 @@ object TiebaProtoMapper {
             ),
         )
         10 -> listOf(ContentBlock.Voice(content.duringTime.toInt()))
-        else -> content.text.takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Text(it)) }.orEmpty()
+        else -> {
+            if (BuildConfig.DEBUG && content.text.contains('[') && content.text.contains(']')) {
+                Log.d(
+                    "TiebaContent",
+                    "unhandled type=${content.type} c=${content.c} text=${content.text} src=${content.src}",
+                )
+            }
+            content.text.takeIf(String::isNotBlank)?.let { listOf(ContentBlock.Text(it)) }.orEmpty()
+        }
+    }
+
+    private fun emoticon(content: PbContent): ContentBlock.Emoticon? {
+        val code = content.c.trim()
+        val name = content.text.trim().trim('[', ']').trim()
+        val imageUrl = TiebaRemoteUrl.normalize(
+            firstNonBlank(content.src, content.cdnSrc, content.bigSrc, content.bigCdnSrc, content.dynamic, content.originSrc),
+        )
+        if (code.isEmpty() && name.isEmpty() && imageUrl == null) return null
+        return ContentBlock.Emoticon(
+            code = code,
+            name = name.ifEmpty { null },
+            imageUrl = imageUrl,
+        )
     }
 
     private fun image(content: PbContent): ContentBlock.Image? {
@@ -354,7 +378,7 @@ object TiebaProtoMapper {
         is ContentBlock.Text -> block.text
         is ContentBlock.Link -> block.text
         is ContentBlock.Mention -> block.name
-        is ContentBlock.Emoticon -> block.code
+        is ContentBlock.Emoticon -> com.tiebalite.app.core.model.TiebaEmoticon.label(block)
         else -> ""
     }
 

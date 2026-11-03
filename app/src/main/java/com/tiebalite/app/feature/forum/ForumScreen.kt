@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +69,8 @@ import com.tiebalite.app.core.design.component.LoadingDots
 import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.SkeletonThreadCard
 import com.tiebalite.app.core.design.component.ThreadCard
+import com.tiebalite.app.core.design.component.ToolRail
+import com.tiebalite.app.core.design.component.ToolRailButton
 import com.tiebalite.app.core.design.component.rememberScrollToTopState
 import com.tiebalite.app.core.design.component.tapToScrollToTop
 import com.tiebalite.app.core.design.threadLink
@@ -114,155 +117,183 @@ fun ForumScreen(
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                title = {
-                    Text(
-                        displayForumName(state.forumName),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                actions = {
-                    IconButton(onClick = { onOpenSearch(state.forumName) }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "吧内搜索")
-                    }
-                    if (settings.writesEnabled && account != null) {
-                        IconButton(
-                            onClick = { onOpenComposer(state.forum.id, state.forum.name) },
-                        ) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "发帖")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= Adaptive.RailBreakpoint
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (!useRail) TopAppBar(
+                    modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                         }
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ScrollToTopFab(listState = listState, state = scrollToTopState)
-        },
-    ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            when {
-                state.showSkeleton -> {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
-                        LazyVerticalStaggeredGrid(
-                            columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
-                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp,
-                        ) {
-                            items(6) { SkeletonThreadCard() }
+                    },
+                    title = {
+                        Text(
+                            displayForumName(state.forumName),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = { onOpenSearch(state.forumName) }) {
+                            Icon(Icons.Outlined.Search, contentDescription = "吧内搜索")
+                        }
+                        if (settings.writesEnabled && account != null) {
+                            IconButton(
+                                onClick = { onOpenComposer(state.forum.id, state.forum.name) },
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "发帖")
+                            }
+                        }
+                    },
+                )
+            },
+            floatingActionButton = {
+                ScrollToTopFab(listState = listState, state = scrollToTopState)
+            },
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding)) {
+                if (useRail) {
+                    ToolRail(Modifier.tapToScrollToTop(listState, scrollToTopState)) {
+                        ToolRailButton(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            label = "返回",
+                            onClick = onBack,
+                        )
+                        ToolRailButton(
+                            icon = Icons.Outlined.Search,
+                            label = "搜索",
+                            onClick = { onOpenSearch(state.forumName) },
+                        )
+                        if (settings.writesEnabled && account != null) {
+                            ToolRailButton(
+                                icon = Icons.Outlined.Edit,
+                                label = "发帖",
+                                onClick = { onOpenComposer(state.forum.id, state.forum.name) },
+                            )
                         }
                     }
                 }
-                state.error != null && state.threads.isEmpty() -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ErrorState(state.error.orEmpty(), onRetry = vm::refresh)
-                    }
-                }
-                else -> {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
-                        LazyVerticalStaggeredGrid(
-                            columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
-                            state = listState,
-                            contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp,
-                        ) {
-                            item(key = "header", span = StaggeredGridItemSpan.FullLine) {
-                                ForumHeader(
-                                    state = state,
-                                    canFollow = settings.interactionsEnabled,
-                                    canSign = account != null && settings.interactionsEnabled,
-                                    onFollow = {
-                                        if (account == null) onLogin() else vm.toggleFollow()
-                                    },
-                                    onSign = vm::sign,
-                                )
-                            }
-                            item(key = "categories", span = StaggeredGridItemSpan.FullLine) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ForumThreadCategory.entries.forEach { category ->
-                                        FilterChip(
-                                            selected = state.category == category,
-                                            onClick = { vm.setCategory(category) },
-                                            label = { Text(category.label) },
-                                        )
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = vm::refresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        when {
+                            state.showSkeleton -> {
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                                    LazyVerticalStaggeredGrid(
+                                        columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+                                        contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalItemSpacing = 10.dp,
+                                    ) {
+                                        items(6) { SkeletonThreadCard() }
                                     }
                                 }
                             }
-                            if (state.limitedMode) {
-                                item(key = "limited", span = StaggeredGridItemSpan.FullLine) {
-                                    Text(
-                                        "当前网络下匿名吧页受限，正在显示搜索到的相关帖子。登录后可浏览完整吧页。",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
-                                            .padding(10.dp),
-                                    )
+                            state.error != null && state.threads.isEmpty() -> {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    ErrorState(state.error.orEmpty(), onRetry = vm::refresh)
                                 }
                             }
-                            if (state.threads.isEmpty()) {
-                                item(span = StaggeredGridItemSpan.FullLine) {
-                                    Text(
-                                        "这个吧暂时没有可显示的帖子",
-                                        modifier = Modifier.fillMaxWidth().padding(28.dp),
-                                        textAlign = TextAlign.Center,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
-                                ThreadCard(
-                                    thread = thread,
-                                    modifier = Modifier.animateItem(),
-                                    onClick = { onOpenThread(thread.id, thread.forumId ?: state.forum.id, null) },
-                                    onForumClick = {},
-                                    onUserClick = { onOpenUser(it, thread.author.resolvedName) },
-                                    onImageClick = { images, index ->
-                                        app.container.mediaViewer.open(images, index)
-                                        onOpenMedia()
-                                    },
-                                    onBlockForum = { name -> vm.blockForum(name) },
-                                    onBlockUser = { id -> vm.blockUser(id) },
-                                    onCopyLink = {
-                                        clipboard.setText(AnnotatedString(threadLink(thread.id)))
-                                        scope.launch { snackbar.showSnackbar("链接已复制") }
-                                    },
-                                )
-                            }
-                            if (state.loadingMore) {
-                                item(span = StaggeredGridItemSpan.FullLine) {
-                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                        LoadingDots()
+                            else -> {
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val side = Adaptive.sidePadding(maxWidth, Adaptive.FeedMaxWidth)
+                                    LazyVerticalStaggeredGrid(
+                                        columns = StaggeredGridCells.Adaptive(Adaptive.FeedMinColumnWidth),
+                                        state = listState,
+                                        contentPadding = PaddingValues(side, 10.dp, side, 20.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalItemSpacing = 10.dp,
+                                    ) {
+                                        item(key = "header", span = StaggeredGridItemSpan.FullLine) {
+                                            ForumHeader(
+                                                state = state,
+                                                canFollow = settings.interactionsEnabled,
+                                                canSign = account != null && settings.interactionsEnabled,
+                                                onFollow = {
+                                                    if (account == null) onLogin() else vm.toggleFollow()
+                                                },
+                                                onSign = vm::sign,
+                                            )
+                                        }
+                                        item(key = "categories", span = StaggeredGridItemSpan.FullLine) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                ForumThreadCategory.entries.forEach { category ->
+                                                    FilterChip(
+                                                        selected = state.category == category,
+                                                        onClick = { vm.setCategory(category) },
+                                                        label = { Text(category.label) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (state.limitedMode) {
+                                            item(key = "limited", span = StaggeredGridItemSpan.FullLine) {
+                                                Text(
+                                                    "当前网络下匿名吧页受限，正在显示搜索到的相关帖子。登录后可浏览完整吧页。",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
+                                                        .padding(10.dp),
+                                                )
+                                            }
+                                        }
+                                        if (state.threads.isEmpty()) {
+                                            item(span = StaggeredGridItemSpan.FullLine) {
+                                                Text(
+                                                    "这个吧暂时没有可显示的帖子",
+                                                    modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                                    textAlign = TextAlign.Center,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        itemsIndexed(state.threads, key = { _, item -> item.id }) { _, thread ->
+                                            ThreadCard(
+                                                thread = thread,
+                                                modifier = Modifier.animateItem(),
+                                                onClick = { onOpenThread(thread.id, thread.forumId ?: state.forum.id, null) },
+                                                onForumClick = {},
+                                                onUserClick = { onOpenUser(it, thread.author.resolvedName) },
+                                                onImageClick = { images, index ->
+                                                    app.container.mediaViewer.open(images, index)
+                                                    onOpenMedia()
+                                                },
+                                                onBlockForum = { name -> vm.blockForum(name) },
+                                                onBlockUser = { id -> vm.blockUser(id) },
+                                                onCopyLink = {
+                                                    clipboard.setText(AnnotatedString(threadLink(thread.id)))
+                                                    scope.launch { snackbar.showSnackbar("链接已复制") }
+                                                },
+                                            )
+                                        }
+                                        if (state.loadingMore) {
+                                            item(span = StaggeredGridItemSpan.FullLine) {
+                                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                                    LoadingDots()
+                                                }
+                                            }
+                                        } else if (!state.hasMore && state.threads.isNotEmpty()) {
+                                            item(span = StaggeredGridItemSpan.FullLine) {
+                                                Text(
+                                                    "没有更多了",
+                                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.outline,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                            } else if (!state.hasMore && state.threads.isNotEmpty()) {
-                                item(span = StaggeredGridItemSpan.FullLine) {
-                                    Text(
-                                        "没有更多了",
-                                        modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.outline,
-                                        textAlign = TextAlign.Center,
-                                    )
                                 }
                             }
                         }

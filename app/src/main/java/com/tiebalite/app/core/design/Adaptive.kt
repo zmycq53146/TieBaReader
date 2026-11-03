@@ -8,6 +8,8 @@ object Adaptive {
     val FeedMinColumnWidth: Dp = 280.dp
     val FeedMaxWidth: Dp = 1400.dp
     val ReadingMaxWidth: Dp = 760.dp
+    val ThreadReadingMaxWidth: Dp = 640.dp
+    val ToolRailWidth: Dp = 72.dp
     val FeedImageMaxHeight: Dp = 320.dp
     val DetailImageMaxHeight: Dp = 520.dp
     const val TallImageAspectThreshold: Float = 1f / 3f

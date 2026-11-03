@@ -182,8 +182,8 @@ fun SettingsScreen(
                     onCheckedChange = vm::setDataSaver,
                 )
                 SettingSwitch(
-                    title = "自动加载原图",
-                    subtitle = "关闭时大图页先显示缩略图，点右上角「原」再加载；开启后进入大图页直接请求原图",
+                    title = "移动网络也自动加载原图",
+                    subtitle = "默认仅在 Wi-Fi 下进入大图页自动加载原图；开启后移动网络下也会自动加载，关闭时移动网络先显示缩略图，点右上角「原」再加载",
                     checked = settings.autoLoadOriginal,
                     onCheckedChange = vm::setAutoLoadOriginal,
                 )

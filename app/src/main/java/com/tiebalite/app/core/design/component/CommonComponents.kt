@@ -38,9 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.tiebalite.app.core.design.theme.LocalAnimationLevel
+import com.tiebalite.app.core.design.theme.LocalDarkTheme
 import com.tiebalite.app.core.model.UserSummary
 
 @Composable
@@ -237,5 +239,27 @@ fun HorizontalDivider(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(1.dp)
             .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)),
+    )
+}
+
+@Composable
+fun FloorSeparator(
+    modifier: Modifier = Modifier,
+    inset: Dp = 0.dp,
+    strong: Boolean = false,
+) {
+    val dark = LocalDarkTheme.current
+    val alpha = when {
+        strong && dark -> 0.80f
+        strong -> 0.70f
+        dark -> 0.60f
+        else -> 0.55f
+    }
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = inset)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = alpha)),
     )
 }

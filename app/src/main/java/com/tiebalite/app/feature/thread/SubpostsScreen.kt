@@ -1,20 +1,21 @@
 package com.tiebalite.app.feature.thread
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
@@ -57,7 +59,10 @@ import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.ContentBlocks
 import com.tiebalite.app.core.design.component.ErrorState
+import com.tiebalite.app.core.design.component.FloorSeparator
 import com.tiebalite.app.core.design.component.LoadingDots
+import com.tiebalite.app.core.design.component.ToolRail
+import com.tiebalite.app.core.design.component.ToolRailButton
 import com.tiebalite.app.core.design.formatTime
 import com.tiebalite.app.core.model.Post
 import com.tiebalite.app.core.model.Subpost
@@ -137,25 +142,35 @@ fun SubpostsScreen(
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                title = { Text("楼中楼") },
-            )
-        },
-        bottomBar = {
-            if (settings.writesEnabled) {
-                Surface(tonalElevation = 3.dp) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= Adaptive.RailBreakpoint
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (!useRail) TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    title = { Text("楼中楼") },
+                )
+            },
+            bottomBar = {
+                if (settings.writesEnabled) {
+                    Surface(tonalElevation = 3.dp) {
+                        val startOffset = if (useRail) Adaptive.ToolRailWidth + 1.dp else 0.dp
+                        val contentWidth = maxWidth - startOffset
+                        val side = Adaptive.sidePadding(contentWidth, Adaptive.ThreadReadingMaxWidth)
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = startOffset + side,
+                                    end = side,
+                                    top = 8.dp,
+                                    bottom = 8.dp,
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedTextField(
@@ -174,58 +189,78 @@ fun SubpostsScreen(
                         }
                     }
                 }
-            }
-        },
-    ) { padding ->
-        val page = state.page
-        when {
-            state.loading && page == null -> {
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    LoadingDots()
-                }
-            }
-            state.error != null && page == null -> {
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    ErrorState(state.error.orEmpty(), onRetry = vm::retry)
-                }
-            }
-            page != null -> {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = side, end = side, top = 10.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "parent") {
-                            ParentPostCard(
-                                post = page.parentPost,
-                                onOpenMedia = { images, index ->
-                                    app.container.mediaViewer.open(images, index)
-                                    onOpenMedia()
+            },
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding)) {
+                if (useRail) {
+                    ToolRail {
+                        ToolRailButton(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            label = "返回",
+                            onClick = onBack,
+                        )
+                        if (settings.writesEnabled) {
+                            ToolRailButton(
+                                icon = Icons.Outlined.Send,
+                                label = "回复",
+                                onClick = {
+                                    if (account == null) onLogin() else dialog = true
                                 },
-                                onOpenUser = onOpenUser,
-                                onOpenLink = { url -> uriHandler.openUri(url) },
                             )
                         }
-                        items(page.subposts, key = { it.id.toString() }) { subpost ->
-                            SubpostCard(
-                                subpost = subpost,
-                                onOpenMedia = { images, index ->
-                                    app.container.mediaViewer.open(images, index)
-                                    onOpenMedia()
-                                },
-                                onOpenUser = onOpenUser,
-                                onOpenLink = { url -> uriHandler.openUri(url) },
-                                modifier = Modifier.animateItem(),
-                            )
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val page = state.page
+                    when {
+                        state.loading && page == null -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                LoadingDots()
+                            }
                         }
-                        if (state.loadingMore) {
-                            item {
-                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                    LoadingDots()
-                                }
+                        state.error != null && page == null -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                ErrorState(state.error.orEmpty(), onRetry = vm::retry)
+                            }
+                        }
+                        page != null -> {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val mediaMaxHeight = minOf(
+                                    Adaptive.DetailImageMaxHeight,
+                                    (maxHeight * 0.62f).coerceAtLeast(220.dp),
+                                )
+                                val openMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit =
+                                    { images, index ->
+                                        app.container.mediaViewer.open(images, index)
+                                        onOpenMedia()
+                                    }
+                                val openLink: (String) -> Unit = { url -> uriHandler.openUri(url) }
+                                val side = Adaptive.sidePadding(maxWidth, Adaptive.ThreadReadingMaxWidth)
+                                SubpostList(
+                                    subposts = page.subposts,
+                                    listState = listState,
+                                    loadingMore = state.loadingMore,
+                                    mediaMaxHeight = mediaMaxHeight,
+                                    contentPadding = PaddingValues(
+                                        start = side,
+                                        end = side,
+                                        top = 10.dp,
+                                        bottom = 24.dp,
+                                    ),
+                                    onOpenMedia = openMedia,
+                                    onOpenUser = onOpenUser,
+                                    onOpenLink = openLink,
+                                    modifier = Modifier.fillMaxSize(),
+                                    parent = {
+                                        ParentPostCard(
+                                            post = page.parentPost,
+                                            mediaMaxHeight = mediaMaxHeight,
+                                            onOpenMedia = openMedia,
+                                            onOpenUser = onOpenUser,
+                                            onOpenLink = openLink,
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -236,13 +271,66 @@ fun SubpostsScreen(
 }
 
 @Composable
+private fun SubpostList(
+    subposts: List<Subpost>,
+    listState: LazyListState,
+    loadingMore: Boolean,
+    mediaMaxHeight: Dp,
+    contentPadding: PaddingValues,
+    onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
+    onOpenUser: (Long, String) -> Unit,
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    parent: (@Composable () -> Unit)? = null,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
+        parent?.let {
+            item(key = "parent") {
+                Column(Modifier.fillMaxWidth()) {
+                    it()
+                    Spacer(Modifier.height(10.dp))
+                    FloorSeparator(strong = true)
+                }
+            }
+        }
+        itemsIndexed(subposts, key = { _, subpost -> subpost.id.toString() }) { index, subpost ->
+            Column(Modifier.animateItem()) {
+                if (index > 0) {
+                    FloorSeparator()
+                }
+                SubpostCard(
+                    subpost = subpost,
+                    mediaMaxHeight = mediaMaxHeight,
+                    onOpenMedia = onOpenMedia,
+                    onOpenUser = onOpenUser,
+                    onOpenLink = onOpenLink,
+                )
+            }
+        }
+        if (loadingMore) {
+            item(key = "loadingMore") {
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    LoadingDots()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ParentPostCard(
     post: Post,
+    mediaMaxHeight: Dp,
     onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
     Card(
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
     ) {
@@ -269,6 +357,7 @@ private fun ParentPostCard(
                 onUserClick = { onOpenUser(it, "") },
                 onOpenLink = onOpenLink,
                 onVideoClick = onOpenLink,
+                mediaMaxHeight = mediaMaxHeight,
             )
         }
     }
@@ -277,18 +366,17 @@ private fun ParentPostCard(
 @Composable
 private fun SubpostCard(
     subpost: Subpost,
+    mediaMaxHeight: Dp,
     onOpenMedia: (List<com.tiebalite.app.core.model.ImageContent>, Int) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(subpost.author, size = 26)
                 Spacer(Modifier.width(7.dp))
@@ -314,6 +402,7 @@ private fun SubpostCard(
                 onUserClick = { onOpenUser(it, "") },
                 onOpenLink = onOpenLink,
                 onVideoClick = onOpenLink,
+                mediaMaxHeight = mediaMaxHeight,
             )
         }
     }

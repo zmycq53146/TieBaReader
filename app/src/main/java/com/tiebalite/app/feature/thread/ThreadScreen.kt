@@ -2,13 +2,17 @@ package com.tiebalite.app.feature.thread
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,16 +30,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbUpOffAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,7 +62,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -69,8 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.data.AppSettings
@@ -78,13 +85,17 @@ import com.tiebalite.app.core.design.Adaptive
 import com.tiebalite.app.core.design.component.Avatar
 import com.tiebalite.app.core.design.component.ContentBlocks
 import com.tiebalite.app.core.design.component.ErrorState
+import com.tiebalite.app.core.design.component.FloorSeparator
 import com.tiebalite.app.core.design.component.LoadingDots
 import com.tiebalite.app.core.design.component.ScrollToTopFab
 import com.tiebalite.app.core.design.component.ShimmerBox
+import com.tiebalite.app.core.design.component.ToolRail
+import com.tiebalite.app.core.design.component.ToolRailButton
 import com.tiebalite.app.core.design.component.rememberScrollToTopState
 import com.tiebalite.app.core.design.component.tapToScrollToTop
 import com.tiebalite.app.core.design.formatCount
 import com.tiebalite.app.core.design.formatTime
+import com.tiebalite.app.core.design.theme.LocalHapticsEnabled
 import com.tiebalite.app.core.design.threadLink
 import com.tiebalite.app.core.model.ImageContent
 import com.tiebalite.app.core.model.Post
@@ -177,65 +188,75 @@ fun ThreadScreen(
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                title = {
-                    Text(
-                        state.page?.thread?.title?.takeIf { it.isNotBlank() } ?: "帖子详情",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                actions = {
-                    IconButton(onClick = vm::toggleFavorite) {
-                        Icon(
-                            if (isFavorite) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "收藏",
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= Adaptive.RailBreakpoint
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (!useRail) TopAppBar(
+                    modifier = Modifier.tapToScrollToTop(listState, scrollToTopState),
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    title = {
+                        Text(
+                            state.page?.thread?.title?.takeIf { it.isNotBlank() } ?: "帖子详情",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text("复制帖子链接") },
-                                onClick = {
-                                    menuExpanded = false
-                                    clipboard.setText(AnnotatedString(threadLink(threadId)))
-                                    scope.launch { snackbar.showSnackbar("链接已复制") }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("在浏览器中打开") },
-                                onClick = {
-                                    menuExpanded = false
-                                    uriHandler.openUri(threadLink(threadId))
-                                },
+                    },
+                    actions = {
+                        IconButton(onClick = vm::toggleFavorite) {
+                            Icon(
+                                if (isFavorite) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = "收藏",
                             )
                         }
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ScrollToTopFab(listState = listState, state = scrollToTopState)
-        },
-        bottomBar = {
-            if (settings.writesEnabled) {
-                Surface(tonalElevation = 3.dp) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("复制帖子链接") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        clipboard.setText(AnnotatedString(threadLink(threadId)))
+                                        scope.launch { snackbar.showSnackbar("链接已复制") }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("在浏览器中打开") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        uriHandler.openUri(threadLink(threadId))
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+            floatingActionButton = {
+                ScrollToTopFab(listState = listState, state = scrollToTopState)
+            },
+            bottomBar = {
+                if (settings.writesEnabled) {
+                    Surface(tonalElevation = 3.dp) {
+                        val startOffset = if (useRail) Adaptive.ToolRailWidth + 1.dp else 0.dp
+                        val contentWidth = maxWidth - startOffset
+                        val side = Adaptive.sidePadding(contentWidth, Adaptive.ThreadReadingMaxWidth)
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = startOffset + side,
+                                    end = side,
+                                    top = 8.dp,
+                                    bottom = 8.dp,
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -265,100 +286,138 @@ fun ThreadScreen(
                         }
                     }
                 }
-            }
-        },
-    ) { padding ->
-        val page = state.page
-        when {
-            state.showSkeleton -> {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
-                    ThreadSkeleton(Modifier.fillMaxSize().padding(horizontal = side))
-                }
-            }
-            state.error != null && page == null -> {
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    ErrorState(state.error.orEmpty(), onRetry = vm::refresh)
-                }
-            }
-            page == null -> Unit
-            else -> {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                    val side = Adaptive.sidePadding(maxWidth, Adaptive.ReadingMaxWidth)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = side, end = side, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (state.refreshing || state.loading) {
-                            item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                        }
-                        item(key = "header") {
-                            ThreadHeader(
-                                page = page,
-                                onOpenForum = { onOpenForum(page.forum.name) },
+            },
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding)) {
+                if (useRail) {
+                    ToolRail(Modifier.tapToScrollToTop(listState, scrollToTopState)) {
+                        ToolRailButton(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            label = "返回",
+                            onClick = onBack,
+                        )
+                        ToolRailButton(
+                            icon = if (isFavorite) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                            label = "收藏",
+                            active = isFavorite,
+                            onClick = vm::toggleFavorite,
+                        )
+                        Box {
+                            ToolRailButton(
+                                icon = Icons.Outlined.MoreVert,
+                                label = "更多",
+                                onClick = { menuExpanded = true },
                             )
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("复制帖子链接") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        clipboard.setText(AnnotatedString(threadLink(threadId)))
+                                        scope.launch { snackbar.showSnackbar("链接已复制") }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("在浏览器中打开") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        uriHandler.openUri(threadLink(threadId))
+                                    },
+                                )
+                            }
                         }
-                        item(key = "controls") {
-                            ThreadControls(
-                                sort = state.sort,
-                                onlyThreadAuthor = state.onlyThreadAuthor,
-                                onSort = vm::setSort,
-                                onOnlyAuthor = vm::setOnlyThreadAuthor,
-                            )
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val page = state.page
+                    when {
+                        state.showSkeleton -> {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val side = Adaptive.sidePadding(maxWidth, Adaptive.ThreadReadingMaxWidth)
+                                ThreadSkeleton(Modifier.fillMaxSize().padding(horizontal = side))
+                            }
                         }
-                        val main = page.mainPost
-                        val posts = if (main != null) {
-                            listOf(main) + page.posts.filter { it.id != main.id }
-                        } else {
-                            page.posts
+                        state.error != null && page == null -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                ErrorState(state.error.orEmpty(), onRetry = vm::refresh)
+                            }
                         }
-                        itemsIndexed(posts, key = { _, post -> post.id.toString() }) { _, post ->
-                            FloorCard(
-                                post = post,
-                                isOp = post.author.id == page.thread.author.id,
-                                interactionsEnabled = settings.interactionsEnabled && account != null,
-                                writesEnabled = settings.writesEnabled,
-                                liking = state.likingPostId == post.id,
-                                onLike = { vm.toggleLike(post) },
-                                onReply = {
-                                    if (account == null) onLogin() else {
+                        page == null -> Unit
+                        else -> {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val mediaMaxHeight = minOf(
+                                    Adaptive.DetailImageMaxHeight,
+                                    (maxHeight * 0.62f).coerceAtLeast(220.dp),
+                                )
+                                val main = page.mainPost
+                                val posts = if (main != null) {
+                                    listOf(main) + page.posts.filter { it.id != main.id }
+                                } else {
+                                    page.posts
+                                }
+                                val interactionsEnabled = settings.interactionsEnabled && account != null
+                                val onLikePost: (Post) -> Unit = { vm.toggleLike(it) }
+                                val onReplyPost: (Post) -> Unit = { post ->
+                                    if (account == null) {
+                                        onLogin()
+                                    } else {
                                         replyTarget = post
                                         replyDialogVisible = true
                                     }
-                                },
-                                onOpenUser = { onOpenUser(post.author.id, post.author.resolvedName) },
-                                onOpenSubposts = {
-                                    onOpenSubposts(threadId, post.id, page.forum.id, page.forum.name)
-                                },
-                                onOpenMedia = { images, index ->
+                                }
+                                val onOpenUserPost: (Post) -> Unit = {
+                                    onOpenUser(it.author.id, it.author.resolvedName)
+                                }
+                                val onOpenSubpostsPost: (Post) -> Unit = {
+                                    onOpenSubposts(threadId, it.id, page.forum.id, page.forum.name)
+                                }
+                                val onOpenMediaPost: (Post, List<ImageContent>, Int) -> Unit = { _, images, index ->
                                     app.container.mediaViewer.open(images, index)
                                     onOpenMedia()
-                                },
-                                onBlockUser = { vm.blockUser(post.author.id) },
-                                onOpenLink = { url -> uriHandler.openUri(url) },
-                                onCopyPostLink = {
+                                }
+                                val onBlockUserPost: (Post) -> Unit = { vm.blockUser(it.author.id) }
+                                val onOpenLinkUrl: (String) -> Unit = { uriHandler.openUri(it) }
+                                val onCopyLink: () -> Unit = {
                                     clipboard.setText(AnnotatedString(threadLink(threadId)))
                                     scope.launch { snackbar.showSnackbar("链接已复制") }
-                                },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                        if (state.loadingMore) {
-                            item {
-                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                    LoadingDots()
                                 }
-                            }
-                        } else if (!state.hasMore && posts.isNotEmpty()) {
-                            item {
-                                Text(
-                                    "没有更多楼层了",
-                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    textAlign = TextAlign.Center,
+
+                                val side = Adaptive.sidePadding(maxWidth, Adaptive.ThreadReadingMaxWidth)
+                                ThreadFloorList(
+                                    posts = posts,
+                                    listState = listState,
+                                    opAuthorId = page.thread.author.id,
+                                    interactionsEnabled = interactionsEnabled,
+                                    writesEnabled = settings.writesEnabled,
+                                    likingPostId = state.likingPostId,
+                                    loadingMore = state.loadingMore,
+                                    hasMore = state.hasMore,
+                                    showProgress = state.refreshing || state.loading,
+                                    mediaMaxHeight = mediaMaxHeight,
+                                    contentPadding = PaddingValues(start = side, end = side, bottom = 24.dp),
+                                    onLike = onLikePost,
+                                    onReply = onReplyPost,
+                                    onOpenUser = onOpenUserPost,
+                                    onOpenSubposts = onOpenSubpostsPost,
+                                    onOpenMedia = onOpenMediaPost,
+                                    onBlockUser = onBlockUserPost,
+                                    onOpenLink = onOpenLinkUrl,
+                                    onCopyPostLink = onCopyLink,
+                                    modifier = Modifier.fillMaxSize(),
+                                    header = {
+                                        ThreadHeader(
+                                            page = page,
+                                            onOpenForum = { onOpenForum(page.forum.name) },
+                                        )
+                                    },
+                                    controls = {
+                                        ThreadControls(
+                                            sort = state.sort,
+                                            onlyThreadAuthor = state.onlyThreadAuthor,
+                                            onSort = vm::setSort,
+                                            onOnlyAuthor = vm::setOnlyThreadAuthor,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -427,6 +486,7 @@ private fun ThreadHeader(page: ThreadPage, onOpenForum: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadControls(
     sort: ThreadReplySort,
@@ -434,10 +494,11 @@ private fun ThreadControls(
     onSort: (ThreadReplySort) -> Unit,
     onOnlyAuthor: (Boolean) -> Unit,
 ) {
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         ThreadReplySort.entries.forEach { item ->
             AssistChip(
@@ -463,12 +524,112 @@ private fun ThreadControls(
 }
 
 @Composable
+private fun ThreadFloorList(
+    posts: List<Post>,
+    listState: LazyListState,
+    opAuthorId: Long,
+    interactionsEnabled: Boolean,
+    writesEnabled: Boolean,
+    likingPostId: ULong?,
+    loadingMore: Boolean,
+    hasMore: Boolean,
+    showProgress: Boolean,
+    mediaMaxHeight: Dp,
+    contentPadding: PaddingValues,
+    onLike: (Post) -> Unit,
+    onReply: (Post) -> Unit,
+    onOpenUser: (Post) -> Unit,
+    onOpenSubposts: (Post) -> Unit,
+    onOpenMedia: (Post, List<ImageContent>, Int) -> Unit,
+    onBlockUser: (Post) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onCopyPostLink: () -> Unit,
+    modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
+    controls: (@Composable () -> Unit)? = null,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
+        if (showProgress) {
+            item(key = "progress") {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+        header?.let {
+            item(key = "header") {
+                Column(Modifier.fillMaxWidth()) {
+                    it()
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+        controls?.let {
+            item(key = "controls") {
+                Column(Modifier.fillMaxWidth()) {
+                    it()
+                    Spacer(Modifier.height(10.dp))
+                    FloorSeparator(strong = true)
+                }
+            }
+        }
+        itemsIndexed(posts, key = { _, post -> post.id.toString() }) { index, post ->
+            Column(Modifier.animateItem()) {
+                if (index > 0) {
+                    FloorSeparator()
+                }
+                FloorCard(
+                    post = post,
+                    isFirst = index == 0,
+                    isOp = post.author.id == opAuthorId,
+                    interactionsEnabled = interactionsEnabled,
+                    writesEnabled = writesEnabled,
+                    liking = likingPostId == post.id,
+                    mediaMaxHeight = mediaMaxHeight,
+                    onLike = { onLike(post) },
+                    onReply = { onReply(post) },
+                    onOpenUser = { onOpenUser(post) },
+                    onOpenSubposts = { onOpenSubposts(post) },
+                    onOpenMedia = { images, imageIndex ->
+                        onOpenMedia(post, images, imageIndex)
+                    },
+                    onBlockUser = { onBlockUser(post) },
+                    onOpenLink = onOpenLink,
+                    onCopyPostLink = onCopyPostLink,
+                )
+            }
+        }
+        if (loadingMore) {
+            item(key = "loadingMore") {
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    LoadingDots()
+                }
+            }
+        } else if (!hasMore && posts.isNotEmpty()) {
+            item(key = "footer") {
+                Text(
+                    "没有更多楼层了",
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FloorCard(
     post: Post,
+    isFirst: Boolean,
     isOp: Boolean,
     interactionsEnabled: Boolean,
     writesEnabled: Boolean,
     liking: Boolean,
+    mediaMaxHeight: Dp,
     onLike: () -> Unit,
     onReply: () -> Unit,
     onOpenUser: () -> Unit,
@@ -480,25 +641,48 @@ private fun FloorCard(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    Card(
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isFirst) {
+                        Modifier.drawBehind {
+                            drawRect(color = accent, size = Size(3.dp.toPx(), 44.dp.toPx()))
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .pointerInput(Unit) {
+                    detectTapGestures(onLongPress = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuExpanded = true
+                    })
+                }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(post.author, size = 30)
-                Spacer(Modifier.width(9.dp))
+                Avatar(post.author, size = 26)
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             post.author.resolvedName,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable(onClick = onOpenUser),
                         )
                         if (isOp) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 "楼主",
                                 style = MaterialTheme.typography.labelSmall,
@@ -510,9 +694,17 @@ private fun FloorCard(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
                             "${post.floor}楼",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                        Text(
+                            "·",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline,
                         )
@@ -523,23 +715,68 @@ private fun FloorCard(
                         )
                         post.ipLocation?.let {
                             Text(
+                                "·",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                            )
+                            Text(
                                 it,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.outline,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            Icons.Outlined.MoreVert,
-                            contentDescription = "更多",
-                            tint = MaterialTheme.colorScheme.outline,
-                        )
+                    if (post.likeCount > 0 || interactionsEnabled) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (post.isLiked) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                    else Color.Transparent
+                                )
+                                .clickable(enabled = interactionsEnabled && !liking, onClick = onLike)
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                if (post.isLiked) Icons.Outlined.ThumbUp else Icons.Outlined.ThumbUpOffAlt,
+                                contentDescription = "点赞",
+                                modifier = Modifier.size(15.dp),
+                                tint = if (post.isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            )
+                            if (post.likeCount > 0) {
+                                Text(
+                                    formatCount(post.likeCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (post.isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                )
+                            }
+                        }
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        if (writesEnabled) {
+                            DropdownMenuItem(
+                                text = { Text("回复") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onReply()
+                                },
+                            )
+                        }
+                        if (post.subpostCount > 0) {
+                            DropdownMenuItem(
+                                text = { Text("查看楼中楼") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenSubposts()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("复制帖子链接") },
                             onClick = {
@@ -558,7 +795,7 @@ private fun FloorCard(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             if (post.blocks.isEmpty()) {
                 Text(
                     "（该楼层没有可显示的内容）",
@@ -572,25 +809,26 @@ private fun FloorCard(
                     onUserClick = { },
                     onOpenLink = onOpenLink,
                     onVideoClick = onOpenLink,
+                    mediaMaxHeight = mediaMaxHeight,
                 )
             }
 
-            if (post.previewSubposts.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
+            if (post.previewSubposts.isNotEmpty() || post.subpostCount > 0) {
+                Spacer(Modifier.height(7.dp))
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         .clickable(onClick = onOpenSubposts)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     post.previewSubposts.take(3).forEach { subpost ->
                         Row {
                             Text(
                                 "${subpost.author.resolvedName}：",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                             )
@@ -598,12 +836,12 @@ private fun FloorCard(
                                 subpost.blocks.joinToString("") {
                                     when (it) {
                                         is com.tiebalite.app.core.model.ContentBlock.Text -> it.text
-                                        is com.tiebalite.app.core.model.ContentBlock.Emoticon -> it.code
+                                        is com.tiebalite.app.core.model.ContentBlock.Emoticon -> com.tiebalite.app.core.model.TiebaEmoticon.label(it)
                                         is com.tiebalite.app.core.model.ContentBlock.Image -> "[图片]"
                                         else -> ""
                                     }
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -616,61 +854,6 @@ private fun FloorCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (post.likeCount > 0 || interactionsEnabled) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = interactionsEnabled && !liking, onClick = onLike)
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            if (post.isLiked) Icons.Outlined.ThumbUp else Icons.Outlined.ThumbUpOffAlt,
-                            contentDescription = "点赞",
-                            modifier = Modifier.size(16.dp),
-                            tint = if (post.isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        )
-                        if (post.likeCount > 0) {
-                            Text(
-                                formatCount(post.likeCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = post.subpostCount > 0 || writesEnabled) {
-                            if (post.subpostCount > 0) onOpenSubposts() else onReply()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.ChatBubbleOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.outline,
-                    )
-                    Text(
-                        when {
-                            post.subpostCount > 0 -> "${post.subpostCount} 条楼中楼"
-                            writesEnabled -> "回复"
-                            else -> "暂无回复"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
                 }
             }
         }

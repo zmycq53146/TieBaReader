@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.maxBitmapSize
@@ -83,6 +85,8 @@ import com.tiebalite.app.core.design.component.GifImage
 import com.tiebalite.app.core.design.component.shareImageLink
 import com.tiebalite.app.core.model.GifPolicy
 import com.tiebalite.app.core.model.ImageContent
+import com.tiebalite.app.core.model.ImageQuality
+import com.tiebalite.app.core.network.ImageDownloadProgressTracker
 import com.tiebalite.app.core.share.MediaSave
 import com.tiebalite.app.core.share.MediaShare
 import kotlin.math.min
@@ -129,6 +133,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val currentImage = data.images.getOrNull(pagerState.currentPage)
+    val downloadProgress by ImageDownloadProgressTracker.progress.collectAsState()
 
     var originalPage by remember { mutableIntStateOf(-1) }
     var originalReady by remember { mutableStateOf(false) }
@@ -148,9 +153,14 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         playing = shouldAutoPlayGif(context, settings.gifPolicy)
     }
 
-    LaunchedEffect(pagerState.currentPage, settings.autoLoadOriginal) {
+    LaunchedEffect(
+        pagerState.currentPage,
+        settings.autoLoadOriginal,
+        settings.imageQuality,
+        settings.dataSaver,
+    ) {
         val image = data.images.getOrNull(pagerState.currentPage)
-        originalPage = if (settings.autoLoadOriginal && image?.hasOriginal == true) {
+        originalPage = if (shouldAutoLoadOriginal(context, settings, image)) {
             pagerState.currentPage
         } else {
             -1
@@ -344,7 +354,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     }
                 }
                 val originalUrl = image.originalUrl
-                val originalRequestModel = remember(context, originalUrl, image.width, image.height, aspect, originalAttempt) {
+                val originalRequestModel = remember(context, originalUrl, aspect, originalAttempt) {
                     originalRequest(context, image, aspect, originalAttempt)
                 }
                 val pageUrl = if (pageOriginalReady) {
@@ -373,6 +383,15 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                 val onOriginalError: () -> Unit = {
                     originalFailed = true
                     scope.launch { snackbar.showSnackbar("原图加载失败") }
+                }
+                val originalLoading = pageOriginal && !originalReady && !originalFailed
+                val loadingProgress = if (originalLoading) originalUrl?.let(downloadProgress::get) else null
+
+                LaunchedEffect(pageOriginal, originalReady, originalFailed, originalUrl) {
+                    val key = originalUrl ?: return@LaunchedEffect
+                    if (!pageOriginal || originalReady || originalFailed) {
+                        ImageDownloadProgressTracker.clear(key)
+                    }
                 }
 
                 LaunchedEffect(pagerState.currentPage) {
@@ -466,6 +485,15 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             modifier = Modifier.align(Alignment.Center).size(36.dp),
                             color = Color.White,
                             strokeWidth = 3.dp,
+                        )
+                    }
+
+                    if (originalLoading) {
+                        OriginalLoadingPill(
+                            progress = loadingProgress?.fraction,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = if (image.isAnimated) 72.dp else 28.dp),
                         )
                     }
 
@@ -648,7 +676,12 @@ private fun originalRequest(
     val url = image.originalUrl ?: return null
     return ImageRequest.Builder(context)
         .data(url)
-        .size(originalRequestSize(image.width, image.height, aspect))
+        .httpHeaders(
+            NetworkHeaders.Builder()
+                .set(ImageDownloadProgressTracker.HEADER, url)
+                .build(),
+        )
+        .size(originalRequestSize(aspect))
         .maxBitmapSize(Size.ORIGINAL)
         .precision(Precision.INEXACT)
         .allowHardware(false)
@@ -656,17 +689,8 @@ private fun originalRequest(
         .build()
 }
 
-private fun originalRequestSize(width: Int, height: Int, aspect: Float): Size {
+private fun originalRequestSize(aspect: Float): Size {
     val budget = min(ORIGINAL_MAX_PIXELS, Runtime.getRuntime().maxMemory() / 32)
-    if (width > 0 && height > 0) {
-        val pixels = width.toLong() * height.toLong()
-        if (pixels <= budget) return Size(width, height)
-        val factor = sqrt(budget.toDouble() / pixels.toDouble())
-        return Size(
-            (width * factor).toInt().coerceAtLeast(1),
-            (height * factor).toInt().coerceAtLeast(1),
-        )
-    }
     if (aspect > 0f) {
         val targetWidth = sqrt(budget.toDouble() * aspect).toInt().coerceAtLeast(1)
         val targetHeight = (targetWidth / aspect).toInt().coerceAtLeast(1)
@@ -675,12 +699,65 @@ private fun originalRequestSize(width: Int, height: Int, aspect: Float): Size {
     return Size.ORIGINAL
 }
 
+@Composable
+private fun OriginalLoadingPill(progress: Float?, modifier: Modifier = Modifier) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(50),
+        modifier = modifier,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(16.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                )
+            }
+            Text(
+                text = if (progress != null) {
+                    "正在加载原图 ${(progress * 100).toInt()}%"
+                } else {
+                    "正在加载原图…"
+                },
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+private fun shouldAutoLoadOriginal(context: Context, settings: AppSettings, image: ImageContent?): Boolean {
+    if (image == null || !image.hasOriginal) return false
+    if (settings.dataSaver) return false
+    return when (settings.imageQuality) {
+        ImageQuality.Original -> true
+        ImageQuality.Saver -> false
+        ImageQuality.Smart -> settings.autoLoadOriginal || isOnWifi(context)
+    }
+}
+
+private fun isOnWifi(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+    val capabilities = manager.activeNetwork?.let(manager::getNetworkCapabilities) ?: return false
+    return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+}
+
 private fun shouldAutoPlayGif(context: Context, policy: GifPolicy): Boolean = when (policy) {
     GifPolicy.Always -> true
     GifPolicy.Never -> false
-    GifPolicy.WifiOnly -> {
-        val manager = context.getSystemService(ConnectivityManager::class.java)
-        val capabilities = manager?.activeNetwork?.let(manager::getNetworkCapabilities)
-        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    }
+    GifPolicy.WifiOnly -> isOnWifi(context)
 }

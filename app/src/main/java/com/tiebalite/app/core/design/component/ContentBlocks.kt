@@ -96,7 +96,7 @@ fun ContentBlocks(
                                 },
                             )
                         }
-                        is ContentBlock.Emoticon -> EmoticonImage(block.code)
+                        is ContentBlock.Emoticon -> EmoticonImage(block)
                         is ContentBlock.Voice -> VoiceChip(block.durationSeconds)
                         is ContentBlock.Video -> VideoPlaceholder(
                             onOpen = block.webUrl?.let { url -> { onVideoClick(url) } },

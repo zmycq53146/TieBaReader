@@ -49,9 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.tiebalite.app.TiebaApplication
 import com.tiebalite.app.core.design.Adaptive
+import com.tiebalite.app.core.model.ContentBlock
 import com.tiebalite.app.core.model.ImageContent
+import com.tiebalite.app.core.model.TiebaEmoticon
+import com.tiebalite.app.core.network.ImageDownloadProgressTracker
 import com.tiebalite.app.core.share.MediaShare
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
@@ -278,6 +282,7 @@ fun GifImage(
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                    .header(ImageDownloadProgressTracker.HEADER, url)
                     .build()
                 app.container.client.httpClient.newCall(request).execute().use { it.body.bytes() }
             }.getOrNull()
@@ -355,16 +360,24 @@ fun VideoPlaceholder(
 }
 
 @Composable
-fun EmoticonImage(code: String, modifier: Modifier = Modifier) {
-    val number = code.filter(Char::isDigit)
-    if (number.isEmpty()) {
-        Text("[$code]", modifier = modifier)
+fun EmoticonImage(emoticon: ContentBlock.Emoticon, modifier: Modifier = Modifier) {
+    val url = TiebaEmoticon.imageUrl(emoticon)
+    val label = TiebaEmoticon.label(emoticon)
+    if (url == null) {
+        Text(label, modifier = modifier)
         return
     }
-    AsyncImage(
-        model = "https://tb2.bdstatic.com/tb/editor/images/client/image_emoticon$number.png",
-        contentDescription = code,
+    SubcomposeAsyncImage(
+        model = url,
+        contentDescription = label,
         modifier = modifier.size(24.dp),
+        loading = {},
+        error = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
     )
 }
 

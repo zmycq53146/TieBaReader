@@ -7,6 +7,7 @@ import com.tiebalite.app.core.model.Account
 import com.tiebalite.app.core.model.Forum
 import com.tiebalite.app.core.model.ForumPage
 import com.tiebalite.app.core.model.ForumThreadCategory
+import com.tiebalite.app.core.model.LikeObjectType
 import com.tiebalite.app.core.model.MessageItem
 import com.tiebalite.app.core.model.SearchPage
 import com.tiebalite.app.core.model.SearchForumResult
@@ -454,17 +455,26 @@ class TiebaClient(
         )
     }
 
-    suspend fun agree(account: Account, threadId: Long, postId: ULong, liked: Boolean): Unit {
+    suspend fun agree(
+        account: Account,
+        threadId: Long,
+        postId: ULong,
+        objectType: LikeObjectType,
+        toLike: Boolean,
+    ): Unit {
+        val tbs = account.tbs.ifBlank { fetchTbs(account) }
+        if (tbs.isBlank()) throw TiebaException.Api(-1, "未获取到点赞校验信息，请重新登录")
         val fields = buildMap {
             put("BDUSS", account.bduss)
-            put("post_id", postId.toString())
+            put("post_id", if (objectType == LikeObjectType.Thread) "0" else postId.toString())
             put("thread_id", threadId.toString())
             put("_client_version", TiebaClientVersion.V12)
+            put("cuid", requestBuilder.device.cuid)
             put("cuid_gid", "")
             put("agree_type", "2")
-            put("obj_type", "3")
-            put("op_type", if (liked) "1" else "0")
-            account.tbs.takeIf { it.isNotBlank() }?.let { put("tbs", it) }
+            put("obj_type", objectType.protocolValue.toString())
+            put("op_type", if (toLike) "0" else "1")
+            put("tbs", tbs)
             account.stoken.takeIf { it.isNotBlank() }?.let { put("stoken", it) }
             put("timestamp", System.currentTimeMillis().toString())
         }

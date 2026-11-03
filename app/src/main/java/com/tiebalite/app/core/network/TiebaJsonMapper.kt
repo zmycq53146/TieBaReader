@@ -254,7 +254,7 @@ object TiebaJsonMapper {
             when (content.string("type")) {
                 "0", "9", "27" -> listOfNotNull(content.string("text").takeIf(String::isNotBlank)?.let { ContentBlock.Text(it) })
                 "1" -> listOf(ContentBlock.Link(content.string("text"), TiebaRemoteUrl.normalize(content.string("link"))))
-                "2" -> listOf(ContentBlock.Emoticon(content.string("c").ifBlank { content.string("text") }))
+                "2", "11" -> listOfNotNull(jsonEmoticon(content))
                 "3", "20" -> {
                     val thumb = TiebaRemoteUrl.normalize(
                         listOf("cdn_src", "cdn_src_active", "big_cdn_src", "origin_src", "src")
@@ -285,6 +285,22 @@ object TiebaJsonMapper {
                 else -> listOfNotNull(content.string("text").takeIf(String::isNotBlank)?.let { ContentBlock.Text(it) })
             }
         }
+    }
+
+    private fun jsonEmoticon(content: JSONObject): ContentBlock.Emoticon? {
+        val code = content.string("c")
+        val name = content.string("text").trim('[', ']').trim()
+        val imageUrl = TiebaRemoteUrl.normalize(
+            listOf("src", "cdn_src", "big_src", "big_cdn_src", "dynamic", "origin_src")
+                .map { key -> content.string(key) }
+                .firstOrNull { it.isNotBlank() },
+        )
+        if (code.isEmpty() && name.isEmpty() && imageUrl == null) return null
+        return ContentBlock.Emoticon(
+            code = code,
+            name = name.ifEmpty { null },
+            imageUrl = imageUrl,
+        )
     }
 
     fun searchThreads(payload: String): SearchPage<SearchThreadResult> {
