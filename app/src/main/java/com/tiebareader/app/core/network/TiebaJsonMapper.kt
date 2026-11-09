@@ -257,14 +257,20 @@ object TiebaJsonMapper {
                 "1" -> listOf(ContentBlock.Link(content.string("text"), TiebaRemoteUrl.normalize(content.string("link"))))
                 "2", "11" -> listOfNotNull(jsonEmoticon(content))
                 "3", "20" -> {
+                    val animatedType = content.string("type") == "20"
                     val thumb = TiebaRemoteUrl.normalize(
-                        listOf("cdn_src", "cdn_src_active", "big_cdn_src", "origin_src", "src")
+                        listOf("cdn_src", "cdn_src_active", "big_cdn_src", "big_src", "origin_src", "src", "dynamic")
                             .map { key -> content.string(key) }.firstOrNull { it.isNotBlank() },
                     )
-                    val original = TiebaRemoteUrl.normalize(
-                        listOf("origin_src", "big_cdn_src", "cdn_src", "src")
+                    val staticOriginal = TiebaRemoteUrl.normalize(
+                        listOf("origin_src", "big_cdn_src", "big_src", "cdn_src", "src")
                             .map { key -> content.string(key) }.firstOrNull { it.isNotBlank() },
                     )
+                    val dynamicUrl = TiebaRemoteUrl.normalize(content.string("dynamic"))
+                    val animatedUrl = dynamicUrl?.takeIf {
+                        animatedType || (it != thumb && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+                    }
+                    val original = animatedUrl ?: staticOriginal ?: dynamicUrl
                     if (thumb == null && original == null) emptyList() else listOf(
                         ContentBlock.Image(
                             ImageContent(
@@ -272,7 +278,9 @@ object TiebaJsonMapper {
                                 originalUrl = original,
                                 width = content.int("width"),
                                 height = content.int("height"),
-                                isAnimated = (thumb ?: original).orEmpty().contains(".gif"),
+                                isAnimated = animatedType || animatedUrl != null ||
+                                    thumb.orEmpty().contains(".gif", ignoreCase = true) ||
+                                    original.orEmpty().contains(".gif", ignoreCase = true),
                             ),
                         ),
                     )
@@ -418,12 +426,22 @@ object TiebaJsonMapper {
     }
 
     private fun forumImage(item: JSONObject): ContentBlock.Image? {
+        val animatedType = item.int("type") == 20
         val thumbnail = TiebaRemoteUrl.normalize(
-            item.string("src_pic").ifBlank { item.string("big_pic").ifBlank { item.string("dynamic_pic") } },
+            item.string("src_pic").ifBlank {
+                item.string("big_pic").ifBlank {
+                    item.string("origin_pic").ifBlank { item.string("dynamic_pic") }
+                }
+            },
         )
-        val original = TiebaRemoteUrl.normalize(
+        val staticOriginal = TiebaRemoteUrl.normalize(
             item.string("origin_pic").ifBlank { item.string("big_pic").ifBlank { item.string("src_pic") } },
         )
+        val dynamicUrl = TiebaRemoteUrl.normalize(item.string("dynamic_pic"))
+        val animatedUrl = dynamicUrl?.takeIf {
+            animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+        }
+        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
         if (thumbnail == null && original == null) return null
         return ContentBlock.Image(
             ImageContent(
@@ -431,7 +449,9 @@ object TiebaJsonMapper {
                 originalUrl = original,
                 width = item.int("width"),
                 height = item.int("height"),
-                isAnimated = item.string("dynamic_pic").isNotBlank(),
+                isAnimated = animatedType || animatedUrl != null ||
+                    thumbnail.orEmpty().contains(".gif", ignoreCase = true) ||
+                    original.orEmpty().contains(".gif", ignoreCase = true),
             ),
         )
     }

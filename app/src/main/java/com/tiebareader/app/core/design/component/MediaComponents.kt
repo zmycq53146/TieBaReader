@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,23 +42,35 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
+import coil3.decode.BitmapFactoryDecoder
+import coil3.decode.Decoder
+import coil3.decode.StaticImageDecoder
+import coil3.request.ImageRequest
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.Adaptive
+import com.tiebareader.app.core.design.theme.LocalAppSettings
+import com.tiebareader.app.core.media.GifMemoryCache
+import com.tiebareader.app.core.media.canPlayGif
+import com.tiebareader.app.core.media.gifUrlOf
 import com.tiebareader.app.core.model.ContentBlock
 import com.tiebareader.app.core.model.ImageContent
 import com.tiebareader.app.core.model.TiebaEmoticon
 import com.tiebareader.app.core.network.ImageDownloadProgressTracker
 import com.tiebareader.app.core.share.MediaShare
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -185,6 +198,14 @@ private fun MediaCell(
     onClick: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settings = LocalAppSettings.current
+    val cacheVersion by GifMemoryCache.version.collectAsState()
+    val gifUrl = remember(image) { gifUrlOf(image) }
+    val shouldPlay = remember(image, settings, cacheVersion) {
+        canPlayGif(context, settings, image)
+    }
+    var gifReady by remember(gifUrl, shouldPlay) { mutableStateOf(false) }
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -194,14 +215,25 @@ private fun MediaCell(
                 onLongClick = { menuExpanded = true },
             ),
     ) {
-        AsyncImage(
+        StaticAsyncImage(
             model = image.thumbnailUrl ?: image.originalUrl,
             contentDescription = null,
             contentScale = contentScale,
             alignment = alignment,
             modifier = Modifier.fillMaxSize(),
         )
-        if (image.isAnimated) {
+        if (image.isAnimated && shouldPlay && gifUrl != null) {
+            GifImage(
+                url = gifUrl,
+                playing = true,
+                contentScale = contentScale,
+                alignment = alignment,
+                showSpinner = false,
+                modifier = Modifier.fillMaxSize(),
+                onLoaded = { gifReady = true },
+            )
+        }
+        if (image.isAnimated && !(shouldPlay && gifReady)) {
             GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
         }
         MediaActionsMenu(
@@ -257,27 +289,75 @@ internal fun shareImageLink(context: Context, url: String?) {
     )
 }
 
+fun staticImageDecoderFactory(): Decoder.Factory =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        StaticImageDecoder.Factory()
+    } else {
+        BitmapFactoryDecoder.Factory()
+    }
+
+@Composable
+fun StaticAsyncImage(
+    model: Any?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    alignment: Alignment = Alignment.Center,
+) {
+    val context = LocalContext.current
+    val request = remember(model) {
+        model?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .decoderFactory(staticImageDecoderFactory())
+                .build()
+        }
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        alignment = alignment,
+        modifier = modifier,
+    )
+}
+
 @Composable
 fun GifImage(
     url: String,
     playing: Boolean,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    alignment: Alignment = Alignment.Center,
+    showSpinner: Boolean = true,
     onLoaded: (() -> Unit)? = null,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier,
-            onSuccess = { onLoaded?.invoke() },
-        )
+        if (playing) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = contentScale,
+                alignment = alignment,
+                modifier = modifier,
+                onSuccess = { onLoaded?.invoke() },
+            )
+        } else {
+            StaticAsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = contentScale,
+                alignment = alignment,
+                modifier = modifier,
+            )
+        }
         return
     }
     val context = LocalContext.current
     val app = context.applicationContext as TiebaApplication
-    val bytes by produceState<ByteArray?>(initialValue = null, url) {
-        value = withContext(Dispatchers.IO) {
+    val bytes by produceState<ByteArray?>(initialValue = GifMemoryCache.get(url), url) {
+        if (value != null) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
                     .url(url)
@@ -286,6 +366,10 @@ fun GifImage(
                     .build()
                 app.container.client.httpClient.newCall(request).execute().use { it.body.bytes() }
             }.getOrNull()
+        }
+        if (loaded != null) {
+            GifMemoryCache.put(url, loaded)
+            value = loaded
         }
     }
     val drawable = remember(bytes) {
@@ -312,13 +396,35 @@ fun GifImage(
         }
     }
     if (drawable == null) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+        if (showSpinner) {
+            Box(modifier, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+            }
         }
     } else {
+        val layoutDirection = LocalLayoutDirection.current
         Canvas(modifier) {
             frameTick
-            drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+            val intrinsicWidth = drawable.intrinsicWidth
+            val intrinsicHeight = drawable.intrinsicHeight
+            if (intrinsicWidth > 0 && intrinsicHeight > 0) {
+                val factor = contentScale.computeScaleFactor(
+                    Size(intrinsicWidth.toFloat(), intrinsicHeight.toFloat()),
+                    Size(size.width, size.height),
+                )
+                val scaled = IntSize(
+                    (intrinsicWidth * factor.scaleX).roundToInt(),
+                    (intrinsicHeight * factor.scaleY).roundToInt(),
+                )
+                val offset = alignment.align(
+                    scaled,
+                    IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    layoutDirection,
+                )
+                drawable.setBounds(offset.x, offset.y, offset.x + scaled.width, offset.y + scaled.height)
+            } else {
+                drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+            }
             drawable.draw(drawContext.canvas.nativeCanvas)
         }
     }

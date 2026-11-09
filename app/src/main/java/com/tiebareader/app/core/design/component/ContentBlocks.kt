@@ -1,7 +1,5 @@
 package com.tiebareader.app.core.design.component
 
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tiebareader.app.core.design.Adaptive
+import com.tiebareader.app.core.design.theme.LocalAppSettings
+import com.tiebareader.app.core.media.GifMemoryCache
+import com.tiebareader.app.core.media.canPlayGif
+import com.tiebareader.app.core.media.gifUrlOf
 import com.tiebareader.app.core.model.ContentBlock
 import com.tiebareader.app.core.model.ImageContent
 
@@ -145,10 +148,13 @@ fun ContentBlocks(
 @Composable
 private fun InlineGif(image: ImageContent, maxHeight: Dp, onClick: () -> Unit) {
     val context = LocalContext.current
-    val manager = context.getSystemService(ConnectivityManager::class.java)
-    val capabilities = manager?.activeNetwork?.let(manager::getNetworkCapabilities)
-    val onWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    val url = image.originalUrl ?: image.thumbnailUrl ?: return
+    val settings = LocalAppSettings.current
+    val cacheVersion by GifMemoryCache.version.collectAsState()
+    val url = gifUrlOf(image) ?: return
+    val shouldPlay = remember(image, settings, cacheVersion) {
+        canPlayGif(context, settings, image)
+    }
+    var gifReady by remember(url, shouldPlay) { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val ratio = image.aspectRatio.coerceIn(0.45f, 2.4f)
@@ -165,12 +171,23 @@ private fun InlineGif(image: ImageContent, maxHeight: Dp, onClick: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            GifImage(
-                url = url,
-                playing = onWifi,
+            StaticAsyncImage(
+                model = image.thumbnailUrl ?: image.originalUrl,
+                contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
             )
-            GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            if (shouldPlay) {
+                GifImage(
+                    url = url,
+                    playing = true,
+                    showSpinner = false,
+                    modifier = Modifier.fillMaxSize(),
+                    onLoaded = { gifReady = true },
+                )
+            }
+            if (!(shouldPlay && gifReady)) {
+                GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            }
             MediaActionsMenu(
                 image = image,
                 expanded = menuExpanded,

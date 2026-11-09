@@ -163,7 +163,7 @@ object TiebaProtoMapper {
 
     fun thread(proto: ThreadInfo, usersById: Map<Long, User>): ThreadSummary {
         val author = user(if (proto.hasAuthor()) proto.author else User.getDefaultInstance(), proto.authorId, usersById[proto.authorId])
-        val blocks = blocks(proto.firstPostContentList).toMutableList()
+        val blocks = dedupeImages(blocks(proto.firstPostContentList)).toMutableList()
         proto.mediaList.mapNotNull(::image).forEach { candidate ->
             if (blocks.none { sameImage(it, candidate) }) blocks += candidate
         }
@@ -191,7 +191,9 @@ object TiebaProtoMapper {
 
     private fun userThread(item: ProfileProtocol.UserThreadItem): ThreadSummary? {
         if (item.threadId == 0L) return null
-        val content = blocks(item.firstPostContentList).ifEmpty { blocks(item.richAbstractList) }.toMutableList()
+        val content = dedupeImages(
+            blocks(item.firstPostContentList).ifEmpty { blocks(item.richAbstractList) },
+        ).toMutableList()
         if (content.isEmpty()) {
             val fallback = item.abstractThreadList.joinToString("") { it.text }.ifBlank { item.contentThread }
             if (fallback.isNotBlank()) content += textBlocks(fallback)
@@ -300,15 +302,21 @@ object TiebaProtoMapper {
     }
 
     private fun image(content: PbContent): ContentBlock.Image? {
+        val animatedType = content.type == 20
         val thumbnail = TiebaRemoteUrl.normalize(
             firstNonBlank(
                 content.cdnSrc, content.cdnSrcActive, content.bigCdnSrc, content.bigSrc,
-                content.dynamic, content.src, content.originSrc,
+                content.src, content.originSrc, content.dynamic,
             ),
         )
-        val original = TiebaRemoteUrl.normalize(
+        val staticOriginal = TiebaRemoteUrl.normalize(
             firstNonBlank(content.originSrc, content.bigCdnSrc, content.bigSrc, content.cdnSrc, content.src),
         )
+        val dynamicUrl = TiebaRemoteUrl.normalize(content.dynamic)
+        val animatedUrl = dynamicUrl?.takeIf {
+            animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+        }
+        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
         if (thumbnail == null && original == null) return null
         val size = parseSize(content.bsize, content.width, content.height)
         return ContentBlock.Image(
@@ -317,14 +325,24 @@ object TiebaProtoMapper {
                 originalUrl = original,
                 width = size.first,
                 height = size.second,
-                isAnimated = isAnimated(thumbnail) || isAnimated(original) || content.dynamic.isNotBlank(),
+                isAnimated = animatedType || animatedUrl != null || isAnimated(thumbnail) || isAnimated(original),
             ),
         )
     }
 
     private fun image(media: Media): ContentBlock.Image? {
-        val thumbnail = TiebaRemoteUrl.normalize(firstNonBlank(media.bigPic, media.dynamicPic, media.srcPic, media.originPic))
-        val original = TiebaRemoteUrl.normalize(firstNonBlank(media.originPic, media.bigPic, media.dynamicPic, media.srcPic))
+        val animatedType = media.type == 20
+        val thumbnail = TiebaRemoteUrl.normalize(
+            firstNonBlank(media.bigPic, media.srcPic, media.originPic, media.dynamicPic),
+        )
+        val staticOriginal = TiebaRemoteUrl.normalize(
+            firstNonBlank(media.originPic, media.bigPic, media.srcPic),
+        )
+        val dynamicUrl = TiebaRemoteUrl.normalize(media.dynamicPic)
+        val animatedUrl = dynamicUrl?.takeIf {
+            animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+        }
+        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
         if (thumbnail == null && original == null) return null
         return ContentBlock.Image(
             ImageContent(
@@ -332,7 +350,7 @@ object TiebaProtoMapper {
                 originalUrl = original,
                 width = media.width,
                 height = media.height,
-                isAnimated = isAnimated(thumbnail) || isAnimated(original) || media.dynamicPic.isNotBlank(),
+                isAnimated = animatedType || animatedUrl != null || isAnimated(thumbnail) || isAnimated(original),
             ),
         )
     }
@@ -370,12 +388,36 @@ object TiebaProtoMapper {
     private fun isVisiblePost(post: ProtoPost): Boolean =
         post.id != 0L && post.isFold == 0 && !post.hasAdvertisement()
 
+    private fun dedupeImages(blocks: List<ContentBlock>): List<ContentBlock> {
+        val seen = mutableListOf<ContentBlock.Image>()
+        return blocks.filter { block ->
+            if (block !is ContentBlock.Image) return@filter true
+            if (seen.any { sameImage(it, block) }) return@filter false
+            seen += block
+            true
+        }
+    }
+
     private fun sameImage(left: ContentBlock, right: ContentBlock): Boolean {
         if (left !is ContentBlock.Image || right !is ContentBlock.Image) return false
         val a = listOfNotNull(left.content.thumbnailUrl, left.content.originalUrl)
         val b = listOfNotNull(right.content.thumbnailUrl, right.content.originalUrl)
-        return a.any(b::contains)
+        return a.any { x -> b.any { y -> sameImageUrl(x, y) } }
     }
+
+    private fun sameImageUrl(a: String, b: String): Boolean {
+        if (a == b) return true
+        val nameA = imageFileName(a)
+        val nameB = imageFileName(b)
+        return nameA.isNotBlank() && nameA == nameB
+    }
+
+    private fun imageFileName(url: String): String =
+        url.substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('/')
+            .substringBeforeLast('.')
+            .lowercase()
 
     private fun plainText(block: ContentBlock): String = when (block) {
         is ContentBlock.Text -> block.text

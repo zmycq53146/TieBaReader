@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.tiebareader.app.core.data.AppSettings
 import com.tiebareader.app.core.model.ThemeMode
 
 private val LightColors = lightColorScheme(
@@ -106,12 +107,14 @@ val LocalAnimationLevel = staticCompositionLocalOf { 2 }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 val LocalSignColors = staticCompositionLocalOf { LightSignColors }
+val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
 
 @Composable
 fun TiebaReaderTheme(
     themeMode: ThemeMode = ThemeMode.System,
     animationLevel: Int = 2,
     hapticsEnabled: Boolean = true,
+    appSettings: AppSettings = AppSettings(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -124,6 +127,7 @@ fun TiebaReaderTheme(
         LocalHapticsEnabled provides hapticsEnabled,
         LocalDarkTheme provides dark,
         LocalSignColors provides if (dark) DarkSignColors else LightSignColors,
+        LocalAppSettings provides appSettings,
     ) {
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,

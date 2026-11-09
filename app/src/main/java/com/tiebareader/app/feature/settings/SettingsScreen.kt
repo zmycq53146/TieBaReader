@@ -137,6 +137,11 @@ fun SettingsScreen(
 
             SettingsGroup("图片与流量") {
                 Text("GIF 自动播放", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "信息流和帖子中的 GIF 将按此设置自动播放；已加载过的 GIF 会复用缓存直接播放。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GifPolicy.entries.forEach { policy ->
                         FilterChip(

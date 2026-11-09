@@ -15,12 +15,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -31,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
@@ -46,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,7 +52,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -65,30 +63,24 @@ import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.theme.LocalAnimationLevel
 import com.tiebareader.app.core.design.theme.MotionTokens
 import com.tiebareader.app.core.model.SignPace
-import com.tiebareader.app.feature.account.FollowScreen
 import com.tiebareader.app.feature.account.LoginScreen
-import com.tiebareader.app.feature.account.MeScreen
 import com.tiebareader.app.feature.account.UserProfileScreen
 import com.tiebareader.app.feature.forum.ComposerScreen
 import com.tiebareader.app.feature.forum.ForumScreen
 import com.tiebareader.app.feature.history.BlocksScreen
 import com.tiebareader.app.feature.history.FavoritesScreen
 import com.tiebareader.app.feature.history.HistoryScreen
-import com.tiebareader.app.feature.home.HomeScreen
 import com.tiebareader.app.feature.media.MediaViewerScreen
-import com.tiebareader.app.feature.messages.MessagesScreen
 import com.tiebareader.app.feature.search.SearchScreen
 import com.tiebareader.app.feature.settings.SettingsScreen
 import com.tiebareader.app.feature.sign.SignManageScreen
 import com.tiebareader.app.feature.sign.SignRunScreen
 import com.tiebareader.app.feature.thread.SubpostsScreen
 import com.tiebareader.app.feature.thread.ThreadScreen
+import kotlinx.coroutines.launch
 
 object Routes {
-    const val HOME = "home"
-    const val FOLLOW = "follow"
-    const val MESSAGES = "messages"
-    const val ME = "me"
+    const val MAIN = "main"
     const val SEARCH = "search?forum={forum}"
     const val FORUM = "forum/{name}"
     const val THREAD = "thread/{id}?forumId={forumId}&postId={postId}"
@@ -105,31 +97,17 @@ object Routes {
     const val SIGN_RUN = "sign/run?ids={ids}&random={random}&skip={skip}&pace={pace}&rest={rest}"
 }
 
-private enum class TabMotion {
-    Fade,
-    FromRight,
-    FromBottom,
-    Grow,
-}
-
 private data class Tab(
-    val route: String,
     val label: String,
     val icon: ImageVector,
-    val motion: TabMotion = TabMotion.Fade,
 )
 
 private val tabs = listOf(
-    Tab(Routes.HOME, "首页", Icons.Outlined.Home),
-    Tab(Routes.FOLLOW, "关注", Icons.Outlined.Groups, TabMotion.FromRight),
-    Tab(Routes.MESSAGES, "消息", Icons.Outlined.ChatBubbleOutline, TabMotion.FromBottom),
-    Tab(Routes.ME, "我的", Icons.Outlined.PersonOutline, TabMotion.Grow),
+    Tab("首页", Icons.Outlined.Home),
+    Tab("关注", Icons.Outlined.Groups),
+    Tab("消息", Icons.Outlined.ChatBubbleOutline),
+    Tab("我的", Icons.Outlined.PersonOutline),
 )
-
-private val tabRoutes = tabs.map { it.route }.toSet()
-
-private val AnimatedContentTransitionScope<NavBackStackEntry>.targetTab: Tab?
-    get() = tabs.firstOrNull { it.route == targetState.destination.route }
 
 fun threadRoute(id: Long, forumId: Long? = null, postId: ULong? = null): String =
     "thread/$id?forumId=${forumId ?: -1}&postId=${postId?.toString().orEmpty()}"
@@ -157,7 +135,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
-    val showBottomBar = route in tabRoutes
+    val showBottomBar = route == Routes.MAIN
     val animationLevel = LocalAnimationLevel.current
     val motionEnabled = animationLevel > 0
     val directionalMotion = animationLevel > 1
@@ -166,29 +144,22 @@ fun AppNavHost(initialDeepLink: String? = null) {
     val fadeOutSpec = tween<Float>(200, easing = easing)
     val slideInSpec = tween<IntOffset>(300, easing = easing)
     val slideOutSpec = tween<IntOffset>(300, easing = easing)
-    val tabFadeInSpec = tween<Float>(MotionTokens.STANDARD, easing = easing)
-    val tabFadeOutSpec = tween<Float>(MotionTokens.FAST, easing = easing)
-    val tabSlideSpec = tween<IntOffset>(MotionTokens.SLOW, easing = easing)
-    val tabScaleInSpec = tween<Float>(MotionTokens.SLOW, easing = easing)
-    val tabScaleOutSpec = tween<Float>(MotionTokens.STANDARD, easing = easing)
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val scope = rememberCoroutineScope()
+    val selectTab: (Int) -> Unit = { index ->
+        scope.launch {
+            if (motionEnabled) {
+                pagerState.animateScrollToPage(index, animationSpec = TabSwitchAnimationSpec)
+            } else {
+                pagerState.scrollToPage(index)
+            }
+        }
+    }
 
     val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        val tab = targetTab
         when {
             !motionEnabled -> EnterTransition.None
             !directionalMotion -> fadeIn(fadeInSpec)
-            tab != null -> when (tab.motion) {
-                TabMotion.FromRight -> fadeIn(tabFadeInSpec) +
-                    slideInHorizontally(tabSlideSpec) { it / 3 } +
-                    scaleIn(tabScaleInSpec, initialScale = 0.97f)
-                TabMotion.FromBottom -> fadeIn(tabFadeInSpec) +
-                    slideInVertically(tabSlideSpec) { it / 4 } +
-                    scaleIn(tabScaleInSpec, initialScale = 0.98f)
-                TabMotion.Grow -> fadeIn(tabFadeInSpec) +
-                    slideInVertically(tabSlideSpec) { it / 10 } +
-                    scaleIn(tabScaleInSpec, initialScale = 0.94f)
-                TabMotion.Fade -> fadeIn(fadeInSpec)
-            }
             else -> fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { it / 5 }
         }
     }
@@ -196,15 +167,12 @@ fun AppNavHost(initialDeepLink: String? = null) {
         when {
             !motionEnabled -> ExitTransition.None
             !directionalMotion -> fadeOut(fadeOutSpec)
-            targetTab != null -> fadeOut(tabFadeOutSpec) +
-                scaleOut(tabScaleOutSpec, targetScale = 0.98f)
             else -> fadeOut(fadeOutSpec) + slideOutHorizontally(slideOutSpec) { -it / 10 }
         }
     }
     val popEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         when {
             !motionEnabled -> EnterTransition.None
-            targetTab != null -> fadeIn(fadeInSpec)
             directionalMotion -> fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { -it / 10 }
             else -> fadeIn(fadeInSpec)
         }
@@ -247,16 +215,6 @@ fun AppNavHost(initialDeepLink: String? = null) {
         }
     }
 
-    val navigateTab: (String) -> Unit = { target ->
-        navController.navigate(target) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= Adaptive.RailBreakpoint
         Scaffold(
@@ -273,11 +231,11 @@ fun AppNavHost(initialDeepLink: String? = null) {
                         modifier = Modifier.height(Adaptive.BottomBarHeight + bottomInset),
                         windowInsets = WindowInsets(0, 0, 0, 0),
                     ) {
-                        tabs.forEach { tab ->
-                            val selected = route == tab.route
+                        tabs.forEachIndexed { index, tab ->
+                            val selected = pagerState.currentPage == index
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = { navigateTab(tab.route) },
+                                onClick = { selectTab(index) },
                                 icon = { AnimatedTabIcon(tab, selected) },
                                 label = { Text(tab.label) },
                             )
@@ -298,11 +256,11 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     exit = railExitTransition,
                 ) {
                     NavigationRail {
-                        tabs.forEach { tab ->
-                            val selected = route == tab.route
+                        tabs.forEachIndexed { index, tab ->
+                            val selected = pagerState.currentPage == index
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigateTab(tab.route) },
+                                onClick = { selectTab(index) },
                                 icon = { AnimatedTabIcon(tab, selected) },
                                 label = { Text(tab.label) },
                             )
@@ -311,7 +269,7 @@ fun AppNavHost(initialDeepLink: String? = null) {
                 }
                 NavHost(
                     navController = navController,
-                    startDestination = Routes.HOME,
+                    startDestination = Routes.MAIN,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -321,32 +279,19 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     popExitTransition = popExitTransition,
                     sizeTransform = { null },
                 ) {
-            composable(Routes.HOME) {
-                HomeScreen(
+            composable(Routes.MAIN) {
+                MainTabsScreen(
+                    pagerState = pagerState,
                     onOpenSearch = { navController.navigate(searchRoute()) },
                     onOpenThread = { id, forumId -> navController.navigate(threadRoute(id, forumId)) },
+                    onOpenMessageThread = { id, postId ->
+                        navController.navigate(threadRoute(id, null, postId))
+                    },
                     onOpenForum = { navController.navigate(forumRoute(it)) },
                     onOpenUser = { id, name -> navController.navigate(userRoute(id, name)) },
                     onOpenMedia = { navController.navigate(Routes.MEDIA) },
-                )
-            }
-            composable(Routes.FOLLOW) {
-                FollowScreen(
                     onLogin = { navController.navigate(Routes.LOGIN) },
-                    onOpenForum = { navController.navigate(forumRoute(it)) },
-                    onOpenUser = { id, name -> navController.navigate(userRoute(id, name)) },
                     onOpenSign = { navController.navigate(Routes.SIGN_MANAGE) },
-                )
-            }
-            composable(Routes.MESSAGES) {
-                MessagesScreen(
-                    onLogin = { navController.navigate(Routes.LOGIN) },
-                    onOpenThread = { id, postId -> navController.navigate(threadRoute(id, null, postId)) },
-                )
-            }
-            composable(Routes.ME) {
-                MeScreen(
-                    onLogin = { navController.navigate(Routes.LOGIN) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onOpenHistory = { navController.navigate(Routes.HISTORY) },
                     onOpenFavorites = { navController.navigate(Routes.FAVORITES) },

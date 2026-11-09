@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 animationLevel = settings.animationLevel,
                 hapticsEnabled = settings.hapticsEnabled,
+                appSettings = settings,
             ) {
                 AppNavHost(initialDeepLink = deepLink)
             }

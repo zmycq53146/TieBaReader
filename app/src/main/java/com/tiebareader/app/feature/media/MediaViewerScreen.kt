@@ -3,12 +3,12 @@ package com.tiebareader.app.feature.media
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -56,16 +56,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -83,19 +88,25 @@ import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.component.GifBadge
 import com.tiebareader.app.core.design.component.GifImage
 import com.tiebareader.app.core.design.component.shareImageLink
-import com.tiebareader.app.core.model.GifPolicy
+import com.tiebareader.app.core.design.component.staticImageDecoderFactory
+import com.tiebareader.app.core.media.isOnWifi
+import com.tiebareader.app.core.media.shouldAutoPlayGif
 import com.tiebareader.app.core.model.ImageContent
 import com.tiebareader.app.core.model.ImageQuality
 import com.tiebareader.app.core.network.ImageDownloadProgressTracker
 import com.tiebareader.app.core.share.MediaSave
 import com.tiebareader.app.core.share.MediaShare
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 private const val ORIGINAL_MAX_PIXELS = 12_000_000L
+private const val PAN_FLING_FRICTION = 5f
+private const val PAN_FLING_MIN_VELOCITY = 24f
 
 private data class PendingSave(
     val image: ImageContent,
@@ -130,6 +141,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     var playing by remember { mutableStateOf(shouldAutoPlayGif(context, settings.gifPolicy)) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var saving by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val currentImage = data.images.getOrNull(pagerState.currentPage)
@@ -147,9 +159,17 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         currentImage?.thumbnailUrl ?: currentImage?.originalUrl
     }
 
-    LaunchedEffect(pagerState.currentPage) {
+    LaunchedEffect(data) {
+        val target = data.initialIndex.coerceIn(0, data.images.lastIndex)
+        if (pagerState.currentPage != target) pagerState.scrollToPage(target)
+    }
+
+    LaunchedEffect(pagerState.settledPage) {
         scale = 1f
         offset = Offset.Zero
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
         playing = shouldAutoPlayGif(context, settings.gifPolicy)
     }
 
@@ -321,8 +341,11 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { viewportSize = it },
                 userScrollEnabled = scale <= 1.01f,
+                beyondViewportPageCount = 1,
             ) { page ->
                 val image = data.images[page]
                 var menuExpanded by remember { mutableStateOf(false) }
@@ -340,6 +363,8 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     )
                 }
                 var previewLoading by remember(page) { mutableStateOf(true) }
+                val flingJob = remember(page) { mutableStateOf<Job?>(null) }
+                val isCurrentPage = page == pagerState.currentPage
 
                 val pageOriginal = originalPage == page
                 val pageOriginalReady = pageOriginal && originalReady
@@ -350,6 +375,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                         ImageRequest.Builder(context)
                             .data(it)
                             .precision(Precision.INEXACT)
+                            .decoderFactory(staticImageDecoderFactory())
                             .build()
                     }
                 }
@@ -398,7 +424,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     scrollState.scrollTo(0)
                 }
 
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().clipToBounds()) {
                     if (isLongImage) {
                         Box(
                             Modifier
@@ -434,9 +460,10 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(page, scale) {
+                                .pointerInput(page) {
                                     detectTapGestures(
                                         onDoubleTap = {
+                                            flingJob.value?.cancel()
                                             if (scale > 1f) {
                                                 scale = 1f
                                                 offset = Offset.Zero
@@ -447,12 +474,62 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                                         onLongPress = openMenu,
                                     )
                                 }
+                                .pointerInput(page) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        flingJob.value?.cancel()
+                                        flingJob.value = null
+                                        val tracker = VelocityTracker()
+                                        tracker.addPosition(down.uptimeMillis, down.position)
+                                        var multiTouch = false
+                                        var pressed = true
+                                        while (pressed) {
+                                            val event = awaitPointerEvent()
+                                            val active = event.changes.filter { it.pressed }
+                                            if (active.size > 1) multiTouch = true
+                                            if (active.isNotEmpty()) {
+                                                var centroid = Offset.Zero
+                                                var time = 0L
+                                                for (change in active) {
+                                                    centroid += change.position
+                                                    if (change.uptimeMillis > time) time = change.uptimeMillis
+                                                }
+                                                tracker.addPosition(time, centroid / active.size.toFloat())
+                                            }
+                                            pressed = event.changes.any { it.pressed }
+                                        }
+                                        if (!multiTouch && scale > 1.01f) {
+                                            val velocity = tracker.calculateVelocity()
+                                            if (velocity.x != 0f || velocity.y != 0f) {
+                                                val max = maxPanOffset(scale, viewportSize, aspect)
+                                                flingJob.value = scope.launch {
+                                                    flingPan(
+                                                        start = offset,
+                                                        velocity = Offset(velocity.x, velocity.y),
+                                                        max = max,
+                                                        onUpdate = { offset = it },
+                                                        isActive = { scale > 1.01f },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 .transformable(
                                     state = rememberTransformableState { zoomChange, panChange, _ ->
                                         val next = (scale * zoomChange).coerceIn(1f, 5f)
                                         scale = next
-                                        offset = if (next > 1f) offset + panChange else Offset.Zero
+                                        if (next <= 1.01f) {
+                                            offset = Offset.Zero
+                                        } else {
+                                            val max = maxPanOffset(next, viewportSize, aspect)
+                                            offset = Offset(
+                                                (offset.x + panChange.x).coerceIn(-max.x, max.x),
+                                                (offset.y + panChange.y).coerceIn(-max.y, max.y),
+                                            )
+                                        }
                                     },
+                                    canPan = { scale > 1.01f },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -468,10 +545,11 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                        translationX = offset.x
-                                        translationY = offset.y
+                                        val pageScale = if (isCurrentPage) scale else 1f
+                                        scaleX = pageScale
+                                        scaleY = pageScale
+                                        translationX = if (isCurrentPage) offset.x else 0f
+                                        translationY = if (isCurrentPage) offset.y else 0f
                                     },
                                 previewCallbacks = previewCallbacks,
                                 onOriginalLoaded = onOriginalLoaded,
@@ -497,7 +575,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                         )
                     }
 
-                    if (image.isAnimated) {
+                    if (image.isAnimated && !(pageOriginalReady && playing)) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(20.dp),
@@ -510,11 +588,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             ) {
                                 GifBadge()
                                 Text(
-                                    when {
-                                        !pageOriginalReady -> "GIF 预览"
-                                        playing -> "GIF 播放中"
-                                        else -> "GIF 已暂停"
-                                    },
+                                    if (!pageOriginalReady) "GIF 预览" else "GIF 已暂停",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
@@ -699,6 +773,63 @@ private fun originalRequestSize(aspect: Float): Size {
     return Size.ORIGINAL
 }
 
+private suspend fun flingPan(
+    start: Offset,
+    velocity: Offset,
+    max: Offset,
+    onUpdate: (Offset) -> Unit,
+    isActive: () -> Boolean,
+) {
+    var x = start.x
+    var y = start.y
+    var vx = velocity.x
+    var vy = velocity.y
+    var lastFrameNanos = 0L
+    while (isActive()) {
+        var stop = false
+        withFrameNanos { now ->
+            if (lastFrameNanos == 0L) lastFrameNanos = now
+            val dt = ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastFrameNanos = now
+
+            x = (x + vx * dt).coerceIn(-max.x, max.x)
+            y = (y + vy * dt).coerceIn(-max.y, max.y)
+            if (max.x <= 0f || x <= -max.x || x >= max.x) vx = 0f
+            if (max.y <= 0f || y <= -max.y || y >= max.y) vy = 0f
+
+            val decay = exp(-PAN_FLING_FRICTION * dt)
+            vx *= decay
+            vy *= decay
+            onUpdate(Offset(x, y))
+            stop = vx * vx + vy * vy < PAN_FLING_MIN_VELOCITY * PAN_FLING_MIN_VELOCITY
+        }
+        if (stop) break
+    }
+}
+
+private fun maxPanOffset(scale: Float, viewport: IntSize, aspect: Float): Offset {
+    if (scale <= 1.01f || viewport.width <= 0 || viewport.height <= 0) return Offset.Zero
+    val viewWidth = viewport.width.toFloat()
+    val viewHeight = viewport.height.toFloat()
+    val imageWidth: Float
+    val imageHeight: Float
+    if (aspect > 0f) {
+        if (viewWidth / viewHeight > aspect) {
+            imageHeight = viewHeight
+            imageWidth = viewHeight * aspect
+        } else {
+            imageWidth = viewWidth
+            imageHeight = viewWidth / aspect
+        }
+    } else {
+        imageWidth = viewWidth
+        imageHeight = viewHeight
+    }
+    val maxX = (imageWidth * scale - viewWidth).coerceAtLeast(0f) / 2f
+    val maxY = (imageHeight * scale - viewHeight).coerceAtLeast(0f) / 2f
+    return Offset(maxX, maxY)
+}
+
 @Composable
 private fun OriginalLoadingPill(progress: Float?, modifier: Modifier = Modifier) {
     Surface(
@@ -748,16 +879,4 @@ private fun shouldAutoLoadOriginal(context: Context, settings: AppSettings, imag
         ImageQuality.Saver -> false
         ImageQuality.Smart -> settings.autoLoadOriginal || isOnWifi(context)
     }
-}
-
-private fun isOnWifi(context: Context): Boolean {
-    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
-    val capabilities = manager.activeNetwork?.let(manager::getNetworkCapabilities) ?: return false
-    return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-}
-
-private fun shouldAutoPlayGif(context: Context, policy: GifPolicy): Boolean = when (policy) {
-    GifPolicy.Always -> true
-    GifPolicy.Never -> false
-    GifPolicy.WifiOnly -> isOnWifi(context)
 }
