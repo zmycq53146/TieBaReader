@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.decode.BitmapFactoryDecoder
@@ -62,8 +63,10 @@ import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.theme.LocalAppSettings
 import com.tiebareader.app.core.media.GifMemoryCache
+import com.tiebareader.app.core.media.GifTypeDetector
 import com.tiebareader.app.core.media.canPlayGif
 import com.tiebareader.app.core.media.gifUrlOf
+import com.tiebareader.app.core.media.isAnimatedImage
 import com.tiebareader.app.core.model.ContentBlock
 import com.tiebareader.app.core.model.ImageContent
 import com.tiebareader.app.core.model.TiebaEmoticon
@@ -202,10 +205,15 @@ private fun MediaCell(
     val settings = LocalAppSettings.current
     val cacheVersion by GifMemoryCache.version.collectAsState()
     val gifUrl = remember(image) { gifUrlOf(image) }
+    val animated = isAnimatedImage(image)
+    val app = context.applicationContext as TiebaApplication
+    LaunchedEffect(gifUrl, image.isAnimated) {
+        if (!image.isAnimated) GifTypeDetector.detect(app.container.client.httpClient, gifUrl)
+    }
     val shouldPlay = remember(image, settings, cacheVersion) {
         canPlayGif(context, settings, image)
     }
-    var gifReady by remember(gifUrl, shouldPlay) { mutableStateOf(false) }
+    var gifReady by remember(gifUrl, shouldPlay, animated) { mutableStateOf(false) }
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -222,7 +230,7 @@ private fun MediaCell(
             alignment = alignment,
             modifier = Modifier.fillMaxSize(),
         )
-        if (image.isAnimated && shouldPlay && gifUrl != null) {
+        if (animated && shouldPlay && gifUrl != null) {
             GifImage(
                 url = gifUrl,
                 playing = true,
@@ -233,7 +241,7 @@ private fun MediaCell(
                 onLoaded = { gifReady = true },
             )
         }
-        if (image.isAnimated && !(shouldPlay && gifReady)) {
+        if (animated && !(shouldPlay && gifReady)) {
             GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
         }
         MediaActionsMenu(
@@ -305,20 +313,46 @@ fun StaticAsyncImage(
     alignment: Alignment = Alignment.Center,
 ) {
     val context = LocalContext.current
-    val request = remember(model) {
+    val scope = rememberCoroutineScope()
+    var retryCount by remember(model) { mutableIntStateOf(0) }
+    val request = remember(model, retryCount) {
         model?.let {
             ImageRequest.Builder(context)
                 .data(it)
                 .decoderFactory(staticImageDecoderFactory())
+                .apply {
+                    if (retryCount > 0) {
+                        memoryCacheKeyExtra("retry", retryCount.toString())
+                    }
+                }
                 .build()
         }
     }
-    AsyncImage(
+    SubcomposeAsyncImage(
         model = request,
         contentDescription = contentDescription,
         contentScale = contentScale,
         alignment = alignment,
         modifier = modifier,
+        loading = {
+            ShimmerBox(Modifier.fillMaxSize(), corner = 10)
+        },
+        error = {
+            ImageErrorOverlay(
+                onRetry = {
+                    val key = model?.toString()
+                    scope.launch {
+                        if (key != null) {
+                            withContext(Dispatchers.IO) {
+                                SingletonImageLoader.get(context).diskCache?.remove(key)
+                            }
+                        }
+                        retryCount++
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        },
     )
 }
 

@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HistoryScreen(
     onBack: () -> Unit,
-    onOpenThread: (Long) -> Unit,
+    onOpenThread: (Long, ULong?, Int, Int) -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
     val history by app.container.historyRepository.history.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -95,7 +95,14 @@ fun HistoryScreen(
                 items(history, key = { it.threadId }) { item ->
                     HistoryRow(
                         item = item,
-                        onClick = { onOpenThread(item.threadId) },
+                        onClick = {
+                            onOpenThread(
+                                item.threadId,
+                                item.lastVisiblePostId?.toULong(),
+                                item.lastPage,
+                                item.lastVisibleFloor ?: item.lastFloor,
+                            )
+                        },
                         onDelete = { scope.launch { app.container.historyRepository.delete(item.threadId) } },
                     )
                 }
@@ -126,7 +133,7 @@ private fun HistoryRow(item: HistoryEntity, onClick: () -> Unit, onDelete: () ->
             Text(
                 listOfNotNull(
                     item.forumName?.let(::displayForumName),
-                    "${item.lastPage}页 · ${item.lastFloor}楼",
+                    item.lastVisibleFloor?.let { "上次看到 $it 楼" } ?: "${item.lastPage}页 · ${item.lastFloor}楼",
                     formatTime(item.updatedAt / 1000),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,

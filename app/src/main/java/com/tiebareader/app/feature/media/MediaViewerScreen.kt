@@ -3,6 +3,7 @@ package com.tiebareader.app.feature.media
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,7 +75,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.DrawableImage
+import coil3.Image
 import coil3.compose.AsyncImage
+import coil3.gif.MovieDrawable
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
@@ -89,6 +93,10 @@ import com.tiebareader.app.core.design.component.GifBadge
 import com.tiebareader.app.core.design.component.GifImage
 import com.tiebareader.app.core.design.component.shareImageLink
 import com.tiebareader.app.core.design.component.staticImageDecoderFactory
+import com.tiebareader.app.core.media.GifMemoryCache
+import com.tiebareader.app.core.media.GifTypeDetector
+import com.tiebareader.app.core.media.gifUrlOf
+import com.tiebareader.app.core.media.isAnimatedImage
 import com.tiebareader.app.core.media.isOnWifi
 import com.tiebareader.app.core.media.shouldAutoPlayGif
 import com.tiebareader.app.core.model.ImageContent
@@ -146,6 +154,10 @@ fun MediaViewerScreen(onBack: () -> Unit) {
     var sharing by remember { mutableStateOf(false) }
     val currentImage = data.images.getOrNull(pagerState.currentPage)
     val downloadProgress by ImageDownloadProgressTracker.progress.collectAsState()
+    val gifCacheVersion by GifMemoryCache.version.collectAsState()
+    val currentAnimated = remember(currentImage, gifCacheVersion) {
+        currentImage?.let(::isAnimatedImage) == true
+    }
 
     var originalPage by remember { mutableIntStateOf(-1) }
     var originalReady by remember { mutableStateOf(false) }
@@ -154,7 +166,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
 
     val showingOriginal = originalPage == pagerState.currentPage && originalReady
     val displayedUrl = if (showingOriginal) {
-        currentImage?.originalUrl ?: currentImage?.thumbnailUrl
+        currentImage?.let { if (currentAnimated) gifUrlOf(it) else it.originalUrl } ?: currentImage?.thumbnailUrl
     } else {
         currentImage?.thumbnailUrl ?: currentImage?.originalUrl
     }
@@ -262,7 +274,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    if (currentImage?.isAnimated == true && showingOriginal) {
+                    if (currentAnimated && showingOriginal) {
                         IconButton(onClick = { playing = !playing }) {
                             Icon(
                                 if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
@@ -286,7 +298,8 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     }
                     val wantsOriginal = originalPage == pagerState.currentPage
                     val originalLoading = wantsOriginal && !originalReady && !originalFailed
-                    val canLoadOriginal = currentImage?.hasOriginal == true
+                    val canLoadOriginal = currentImage?.hasOriginal == true ||
+                        currentAnimated && currentImage?.originalUrl?.isNotBlank() == true
                     IconButton(
                         enabled = canLoadOriginal && !originalLoading,
                         onClick = {
@@ -365,6 +378,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                 var previewLoading by remember(page) { mutableStateOf(true) }
                 val flingJob = remember(page) { mutableStateOf<Job?>(null) }
                 val isCurrentPage = page == pagerState.currentPage
+                val animated = remember(image, gifCacheVersion) { isAnimatedImage(image) }
 
                 val pageOriginal = originalPage == page
                 val pageOriginalReady = pageOriginal && originalReady
@@ -379,7 +393,12 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             .build()
                     }
                 }
-                val originalUrl = image.originalUrl
+                val originalUrl = if (animated) gifUrlOf(image) else image.originalUrl
+                LaunchedEffect(image, originalUrl) {
+                    if (!image.isAnimated) {
+                        GifTypeDetector.detect(app.container.client.httpClient, originalUrl ?: previewUrl)
+                    }
+                }
                 val originalRequestModel = remember(context, originalUrl, aspect, originalAttempt) {
                     originalRequest(context, image, aspect, originalAttempt)
                 }
@@ -405,7 +424,15 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                     },
                     onError = { previewLoading = false },
                 )
-                val onOriginalLoaded: () -> Unit = { originalReady = true }
+                val onOriginalLoaded: (Boolean) -> Unit = { detectedAnimated ->
+                    if (detectedAnimated) {
+                        originalUrl?.let { GifMemoryCache.markAnimated(it, loaded = true) }
+                        originalReady = false
+                        originalFailed = false
+                    } else {
+                        originalReady = true
+                    }
+                }
                 val onOriginalError: () -> Unit = {
                     originalFailed = true
                     scope.launch { snackbar.showSnackbar("原图加载失败") }
@@ -571,11 +598,11 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                             progress = loadingProgress?.fraction,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = if (image.isAnimated) 72.dp else 28.dp),
+                                .padding(bottom = if (animated) 72.dp else 28.dp),
                         )
                     }
 
-                    if (image.isAnimated && !(pageOriginalReady && playing)) {
+                    if (animated && !(pageOriginalReady && playing)) {
                         Surface(
                             color = Color.Black.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(20.dp),
@@ -659,11 +686,11 @@ private fun ViewerMediaLayer(
     contentScale: ContentScale,
     modifier: Modifier,
     previewCallbacks: PreviewCallbacks,
-    onOriginalLoaded: () -> Unit,
+    onOriginalLoaded: (Boolean) -> Unit,
     onOriginalError: () -> Unit,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (image.isAnimated) {
+        if (isAnimatedImage(image)) {
             if (showOriginal && originalUrl != null) {
                 if (!originalReady) {
                     ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
@@ -674,7 +701,7 @@ private fun ViewerMediaLayer(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = if (originalReady) 1f else 0f },
-                    onLoaded = onOriginalLoaded,
+                    onLoaded = { onOriginalLoaded(false) },
                 )
             } else {
                 ViewerPreviewImage(previewRequest, contentScale, Modifier.fillMaxSize(), previewCallbacks)
@@ -693,7 +720,9 @@ private fun ViewerMediaLayer(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = if (originalReady) 1f else 0f },
-                onSuccess = { onOriginalLoaded() },
+                onSuccess = { state ->
+                    onOriginalLoaded(originalUrl != null && state.result.image.isAnimatedDrawable())
+                },
                 onError = { onOriginalError() },
             )
         } else {
@@ -739,6 +768,12 @@ private fun QualityTag(label: String) {
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
+}
+
+private fun Image.isAnimatedDrawable(): Boolean {
+    val drawable = (this as? DrawableImage)?.drawable ?: return false
+    return drawable is MovieDrawable ||
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable
 }
 
 private fun originalRequest(

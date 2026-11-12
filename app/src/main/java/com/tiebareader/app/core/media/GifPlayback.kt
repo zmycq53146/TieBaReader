@@ -7,6 +7,12 @@ import com.tiebareader.app.core.data.AppSettings
 import com.tiebareader.app.core.model.GifPolicy
 import com.tiebareader.app.core.model.ImageContent
 import com.tiebareader.app.core.model.ImageQuality
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 fun gifUrlOf(image: ImageContent): String? {
     val original = image.originalUrl?.takeIf { it.isNotBlank() }
@@ -35,18 +41,56 @@ fun canPlayGif(
     }
 }
 
+fun isAnimatedImage(image: ImageContent): Boolean =
+    image.isAnimated || GifMemoryCache.isAnimated(gifUrlOf(image))
+
 fun canPlayGif(context: Context, settings: AppSettings, image: ImageContent): Boolean {
-    if (!image.isAnimated) return false
+    if (!isAnimatedImage(image)) return false
     val url = gifUrlOf(image) ?: return false
     return canPlayGif(
         isAnimated = true,
         hasUrl = url.isNotBlank(),
-        cached = GifMemoryCache.contains(url),
+        cached = GifMemoryCache.isLoaded(url),
         policy = settings.gifPolicy,
         dataSaver = settings.dataSaver,
         imageQuality = settings.imageQuality,
         onWifi = isOnWifi(context),
     )
+}
+
+object GifTypeDetector {
+    private val lock = Mutex()
+    private val pending = mutableSetOf<String>()
+
+    suspend fun detect(client: OkHttpClient, url: String?) {
+        if (url.isNullOrBlank() || GifMemoryCache.isKnown(url)) return
+        val started = lock.withLock { pending.add(url) }
+        if (!started) return
+        try {
+            val mime = withContext(Dispatchers.IO) {
+                runCatching {
+                    val request = Request.Builder()
+                        .url(url)
+                        .head()
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                        .build()
+                    client.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+                        } else {
+                            null
+                        }
+                    }
+                }.getOrNull()
+            }
+            when {
+                mime == "image/gif" -> GifMemoryCache.markAnimated(url)
+                mime?.startsWith("image/") == true -> GifMemoryCache.markStatic(url)
+            }
+        } finally {
+            lock.withLock { pending -= url }
+        }
+    }
 }
 
 fun isOnWifi(context: Context): Boolean {

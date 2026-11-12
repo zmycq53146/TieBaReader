@@ -1,5 +1,6 @@
 package com.tiebareader.app.feature.media
 
+import com.tiebareader.app.core.media.isAnimatedImage
 import com.tiebareader.app.core.model.ImageContent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,10 @@ class MediaViewerController {
 
     fun open(images: List<ImageContent>, index: Int) {
         if (images.isEmpty()) return
-        _request.value = MediaViewerRequest(images, index.coerceIn(0, images.lastIndex))
+        val resolved = images.map { image ->
+            if (isAnimatedImage(image)) image.copy(isAnimated = true) else image
+        }
+        _request.value = MediaViewerRequest(resolved, index.coerceIn(0, images.lastIndex))
     }
 
     fun close() {

@@ -16,8 +16,8 @@ android {
         applicationId = "com.tiebareader.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.2.21"
+        versionCode = 36
+        versionName = "0.2.24"
 
         vectorDrawables.useSupportLibrary = true
     }

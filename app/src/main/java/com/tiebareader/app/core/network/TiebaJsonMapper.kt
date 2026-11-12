@@ -270,7 +270,7 @@ object TiebaJsonMapper {
                     val animatedUrl = dynamicUrl?.takeIf {
                         animatedType || (it != thumb && it != staticOriginal && it.contains(".gif", ignoreCase = true))
                     }
-                    val original = animatedUrl ?: staticOriginal ?: dynamicUrl
+                    val original = animatedUrl ?: staticOriginal
                     if (thumb == null && original == null) emptyList() else listOf(
                         ContentBlock.Image(
                             ImageContent(
@@ -441,7 +441,7 @@ object TiebaJsonMapper {
         val animatedUrl = dynamicUrl?.takeIf {
             animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
         }
-        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
+        val original = animatedUrl ?: staticOriginal
         if (thumbnail == null && original == null) return null
         return ContentBlock.Image(
             ImageContent(

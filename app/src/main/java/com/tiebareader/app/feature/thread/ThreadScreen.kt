@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.tiebareader.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.data.AppSettings
 import com.tiebareader.app.core.design.Adaptive
@@ -100,6 +104,7 @@ import com.tiebareader.app.core.design.component.ErrorState
 import com.tiebareader.app.core.design.component.FloorSeparator
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.component.ReplyComposerSheet
+import com.tiebareader.app.core.design.component.RestorePositionPill
 import com.tiebareader.app.core.design.component.ScrollToTopFab
 import com.tiebareader.app.core.design.component.ShimmerBox
 import com.tiebareader.app.core.design.component.ToolRail
@@ -122,7 +127,9 @@ import com.tiebareader.app.core.model.TiebaEmoticon
 import com.tiebareader.app.core.model.ThreadReplySort
 import com.tiebareader.app.navigation.appViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +137,8 @@ fun ThreadScreen(
     threadId: Long,
     forumId: Long?,
     initialPostId: ULong?,
+    initialPage: Int?,
+    initialFloor: Int?,
     onBack: () -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenForum: (String) -> Unit,
@@ -139,7 +148,7 @@ fun ThreadScreen(
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
     val vm: ThreadViewModel = appViewModel(key = "thread-$threadId") {
-        ThreadViewModel(it, threadId, forumId, initialPostId)
+        ThreadViewModel(it, threadId, forumId, initialPostId, initialPage, initialFloor)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
@@ -180,6 +189,68 @@ fun ThreadScreen(
         state.message?.let {
             snackbar.showSnackbar(it)
             vm.consumeMessage()
+        }
+    }
+
+    val savedPosition = state.savedPosition
+    var restorePromptVisible by remember(threadId) { mutableStateOf(false) }
+    var restoreEvaluated by remember(threadId) { mutableStateOf(false) }
+    LaunchedEffect(savedPosition, state.page) {
+        if (restoreEvaluated || savedPosition == null || state.page == null) return@LaunchedEffect
+        if (initialPostId != null || (initialFloor ?: 0) > 1) {
+            restoreEvaluated = true
+            return@LaunchedEffect
+        }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+        val visibleKeys = listState.layoutInfo.visibleItemsInfo.map { it.key }
+        restorePromptVisible = savedPosition.postId.toString() !in visibleKeys
+        restoreEvaluated = true
+    }
+    LaunchedEffect(state.pendingRestore, state.page, state.loading, state.refreshing) {
+        val target = state.pendingRestore ?: return@LaunchedEffect
+        if (state.loading || state.refreshing) return@LaunchedEffect
+        val page = state.page ?: return@LaunchedEffect
+        val posts = threadListPosts(page)
+        var index = posts.indexOfFirst { it.id == target.postId }
+        if (index < 0 && target.floor > 0 && state.error == null && posts.isNotEmpty()) {
+            index = posts.indices.minByOrNull { abs(posts[it].floor - target.floor) } ?: -1
+        }
+        when {
+            index >= 0 -> {
+                // 前导项：header + controls（加载完成时进度条项已移除）
+                listState.scrollToItem(2 + index)
+                vm.consumeRestoreTarget()
+            }
+            target.floor > 0 -> vm.restoreFailed()
+            else -> vm.consumeRestoreTarget()
+        }
+    }
+    LaunchedEffect(listState, state.page) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { it.key as? String }
+                .firstOrNull { it.toULongOrNull() != null }
+        }.distinctUntilChanged()
+            .collect { key ->
+                val postId = key?.toULongOrNull() ?: return@collect
+                val posts = state.page?.let { threadListPosts(it) } ?: return@collect
+                val index = posts.indexOfFirst { it.id == postId }
+                if (index >= SAVE_POSITION_MIN_POST_INDEX) {
+                    vm.noteReadingPosition(postId, posts[index].floor)
+                }
+            }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                vm.flushReadingPosition()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            vm.flushReadingPosition()
         }
     }
 
@@ -265,7 +336,21 @@ fun ThreadScreen(
                 )
             },
             floatingActionButton = {
-                ScrollToTopFab(listState = listState, state = scrollToTopState)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RestorePositionPill(
+                        label = savedPosition?.let { "回到上次位置 · ${it.floor}楼" } ?: "回到上次位置",
+                        visible = restorePromptVisible && savedPosition != null,
+                        listState = listState,
+                        onClick = {
+                            restorePromptVisible = false
+                            vm.restoreReadingPosition()
+                        },
+                    )
+                    ScrollToTopFab(listState = listState, state = scrollToTopState)
+                }
             },
             bottomBar = {
                 if (settings.writesEnabled) {
@@ -359,12 +444,7 @@ fun ThreadScreen(
                                     Adaptive.DetailImageMaxHeight,
                                     (maxHeight * 0.62f).coerceAtLeast(220.dp),
                                 )
-                                val main = page.mainPost
-                                val posts = if (main != null) {
-                                    listOf(main) + page.posts.filter { it.id != main.id }
-                                } else {
-                                    page.posts
-                                }
+                                val posts = threadListPosts(page)
                                 val interactionsEnabled = settings.interactionsEnabled && account != null
                                 val onLikePost: (Post) -> Unit = { vm.toggleLike(it) }
                                 val onReplyPost: (Post) -> Unit = { post -> openReply(post) }
@@ -963,6 +1043,13 @@ private fun SubpostPreviewText(
         overflow = TextOverflow.Ellipsis,
         color = MaterialTheme.colorScheme.onSurface,
     )
+}
+
+private const val SAVE_POSITION_MIN_POST_INDEX = 2
+
+private fun threadListPosts(page: ThreadPage): List<Post> {
+    val main = page.mainPost ?: return page.posts
+    return listOf(main) + page.posts.filter { it.id != main.id }
 }
 
 @Composable

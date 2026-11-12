@@ -11,7 +11,13 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.tiebareader.app.core.model.Forum
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Entity(tableName = "history")
 data class HistoryEntity(
@@ -22,6 +28,8 @@ data class HistoryEntity(
     val lastPage: Int,
     val lastFloor: Int,
     val updatedAt: Long,
+    val lastVisiblePostId: Long? = null,
+    val lastVisibleFloor: Int? = null,
 )
 
 @Entity(tableName = "favorites")
@@ -58,8 +66,34 @@ data class FavoriteForumEntity(
 
 @Dao
 interface HistoryDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: HistoryEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: HistoryEntity)
+
+    @Query(
+        "UPDATE history SET title = :title, forumName = :forumName, authorName = :authorName, " +
+            "lastPage = :page, lastFloor = :floor, updatedAt = :updatedAt WHERE threadId = :threadId",
+    )
+    suspend fun updateMeta(
+        threadId: Long,
+        title: String,
+        forumName: String?,
+        authorName: String,
+        page: Int,
+        floor: Int,
+        updatedAt: Long,
+    ): Int
+
+    @Query("SELECT * FROM history WHERE threadId = :threadId LIMIT 1")
+    suspend fun find(threadId: Long): HistoryEntity?
+
+    @Query("UPDATE history SET lastVisiblePostId = :postId, lastVisibleFloor = :floor WHERE threadId = :threadId")
+    suspend fun savePosition(threadId: Long, postId: Long, floor: Int)
+
+    @Query(
+        "SELECT COUNT(*) FROM history " +
+            "WHERE updatedAt > (SELECT updatedAt FROM history WHERE threadId = :threadId)",
+    )
+    suspend fun countNewer(threadId: Long): Int
 
     @Query("SELECT * FROM history ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<HistoryEntity>>
@@ -145,7 +179,7 @@ interface FavoriteForumDao {
         RecentForumEntity::class,
         FavoriteForumEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class TiebaDatabase : RoomDatabase() {
@@ -177,25 +211,54 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `history` ADD COLUMN `lastVisiblePostId` INTEGER")
+        db.execSQL("ALTER TABLE `history` ADD COLUMN `lastVisibleFloor` INTEGER")
+    }
+}
+
 class HistoryRepository(private val dao: HistoryDao) {
     val history: Flow<List<HistoryEntity>> = dao.observeAll()
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveMutex = Mutex()
+
+    suspend fun find(threadId: Long): HistoryEntity? = dao.find(threadId)
+
+    suspend fun countNewer(threadId: Long): Int = dao.countNewer(threadId)
 
     suspend fun record(threadId: Long, title: String, forumName: String?, authorName: String, page: Int, floor: Int) {
-        dao.upsert(
-            HistoryEntity(
-                threadId = threadId,
-                title = title,
-                forumName = forumName,
-                authorName = authorName,
-                lastPage = page,
-                lastFloor = floor,
-                updatedAt = System.currentTimeMillis(),
-            ),
-        )
+        val updatedAt = System.currentTimeMillis()
+        val updated = dao.updateMeta(threadId, title, forumName, authorName, page, floor, updatedAt)
+        if (updated == 0) {
+            dao.insertIgnore(
+                HistoryEntity(
+                    threadId = threadId,
+                    title = title,
+                    forumName = forumName,
+                    authorName = authorName,
+                    lastPage = page,
+                    lastFloor = floor,
+                    updatedAt = updatedAt,
+                ),
+            )
+        }
+    }
+
+    fun saveReadingPosition(threadId: Long, postId: Long, floor: Int) {
+        saveScope.launch {
+            saveMutex.withLock {
+                dao.savePosition(threadId, postId, floor)
+            }
+        }
     }
 
     suspend fun delete(threadId: Long) = dao.delete(threadId)
     suspend fun clear() = dao.clear()
+
+    companion object {
+        const val RECENT_POSITION_KEEP = 10
+    }
 }
 
 class FavoriteRepository(private val dao: FavoriteDao) {

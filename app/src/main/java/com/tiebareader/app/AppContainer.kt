@@ -8,6 +8,7 @@ import com.tiebareader.app.core.data.FavoriteRepository
 import com.tiebareader.app.core.data.ForumLocalRepository
 import com.tiebareader.app.core.data.HistoryRepository
 import com.tiebareader.app.core.data.MIGRATION_1_2
+import com.tiebareader.app.core.data.MIGRATION_2_3
 import com.tiebareader.app.core.data.SearchHistoryStore
 import com.tiebareader.app.core.data.SettingsStore
 import com.tiebareader.app.core.data.SignStore
@@ -31,7 +32,7 @@ class AppContainer(context: Context) {
 
     private val database by lazy {
         Room.databaseBuilder(appContext, TiebaDatabase::class.java, "tieba-lite.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 

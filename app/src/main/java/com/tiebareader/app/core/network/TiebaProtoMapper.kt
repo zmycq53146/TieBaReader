@@ -165,7 +165,7 @@ object TiebaProtoMapper {
         val author = user(if (proto.hasAuthor()) proto.author else User.getDefaultInstance(), proto.authorId, usersById[proto.authorId])
         val blocks = dedupeImages(blocks(proto.firstPostContentList)).toMutableList()
         proto.mediaList.mapNotNull(::image).forEach { candidate ->
-            if (blocks.none { sameImage(it, candidate) }) blocks += candidate
+            addOrMergeImage(blocks, candidate)
         }
         val forumId = proto.forumId.takeIf { it != 0L }
             ?: proto.forumInfo.id.takeIf { proto.hasForumInfo() && it != 0L }
@@ -199,7 +199,7 @@ object TiebaProtoMapper {
             if (fallback.isNotBlank()) content += textBlocks(fallback)
         }
         item.mediaList.mapNotNull(::image).forEach { candidate ->
-            if (content.none { sameImage(it, candidate) }) content += candidate
+            addOrMergeImage(content, candidate)
         }
         val title = item.title.ifBlank { blocks(item.richTitleList).joinToString("") { plainText(it) } }
         return ThreadSummary(
@@ -314,9 +314,9 @@ object TiebaProtoMapper {
         )
         val dynamicUrl = TiebaRemoteUrl.normalize(content.dynamic)
         val animatedUrl = dynamicUrl?.takeIf {
-            animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+            animatedType || (it != thumbnail && it != staticOriginal && isAnimated(it))
         }
-        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
+        val original = animatedUrl ?: staticOriginal
         if (thumbnail == null && original == null) return null
         val size = parseSize(content.bsize, content.width, content.height)
         return ContentBlock.Image(
@@ -340,9 +340,9 @@ object TiebaProtoMapper {
         )
         val dynamicUrl = TiebaRemoteUrl.normalize(media.dynamicPic)
         val animatedUrl = dynamicUrl?.takeIf {
-            animatedType || (it != thumbnail && it != staticOriginal && it.contains(".gif", ignoreCase = true))
+            animatedType || (it != thumbnail && it != staticOriginal && isAnimated(it))
         }
-        val original = animatedUrl ?: staticOriginal ?: dynamicUrl
+        val original = animatedUrl ?: staticOriginal
         if (thumbnail == null && original == null) return null
         return ContentBlock.Image(
             ImageContent(
@@ -388,14 +388,39 @@ object TiebaProtoMapper {
     private fun isVisiblePost(post: ProtoPost): Boolean =
         post.id != 0L && post.isFold == 0 && !post.hasAdvertisement()
 
-    private fun dedupeImages(blocks: List<ContentBlock>): List<ContentBlock> {
-        val seen = mutableListOf<ContentBlock.Image>()
-        return blocks.filter { block ->
-            if (block !is ContentBlock.Image) return@filter true
-            if (seen.any { sameImage(it, block) }) return@filter false
-            seen += block
-            true
+    private fun addOrMergeImage(blocks: MutableList<ContentBlock>, candidate: ContentBlock.Image) {
+        val index = blocks.indexOfFirst { sameImage(it, candidate) }
+        if (index < 0) {
+            blocks += candidate
+            return
         }
+        val current = (blocks[index] as ContentBlock.Image).content
+        val animatedUrl = if (candidate.content.isAnimated) {
+            candidate.content.originalUrl ?: candidate.content.thumbnailUrl
+        } else {
+            null
+        }
+        blocks[index] = ContentBlock.Image(
+            current.copy(
+                thumbnailUrl = current.thumbnailUrl ?: candidate.content.thumbnailUrl,
+                originalUrl = animatedUrl ?: current.originalUrl ?: candidate.content.originalUrl,
+                width = current.width.takeIf { it > 0 } ?: candidate.content.width,
+                height = current.height.takeIf { it > 0 } ?: candidate.content.height,
+                isAnimated = current.isAnimated || candidate.content.isAnimated,
+            ),
+        )
+    }
+
+    private fun dedupeImages(blocks: List<ContentBlock>): List<ContentBlock> {
+        val result = mutableListOf<ContentBlock>()
+        blocks.forEach { block ->
+            if (block is ContentBlock.Image) {
+                addOrMergeImage(result, block)
+            } else {
+                result += block
+            }
+        }
+        return result
     }
 
     private fun sameImage(left: ContentBlock, right: ContentBlock): Boolean {

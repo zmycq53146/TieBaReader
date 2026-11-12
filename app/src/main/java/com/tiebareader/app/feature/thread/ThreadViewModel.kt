@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tiebareader.app.TiebaApplication
+import com.tiebareader.app.core.data.HistoryRepository
 import com.tiebareader.app.core.data.blocksPost
 import com.tiebareader.app.core.model.LikeObjectType
 import com.tiebareader.app.core.model.Post
@@ -12,6 +13,7 @@ import com.tiebareader.app.core.model.ThreadReplySort
 import com.tiebareader.app.core.network.TiebaException
 import com.tiebareader.app.core.network.TiebaPictures
 import com.tiebareader.app.feature.home.userMessage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class ReadingPosition(
+    val postId: ULong,
+    val floor: Int,
+    val page: Int = 0,
+)
 
 data class ThreadUiState(
     val threadId: Long,
@@ -35,7 +43,8 @@ data class ThreadUiState(
     val replyProgress: String? = null,
     val message: String? = null,
     val currentPage: Int = 1,
-    val restoreFloor: Int? = null,
+    val savedPosition: ReadingPosition? = null,
+    val pendingRestore: ReadingPosition? = null,
 ) {
     val showSkeleton: Boolean get() = loading && page == null
 }
@@ -45,18 +54,48 @@ class ThreadViewModel(
     private val threadId: Long,
     private val forumId: Long?,
     private val initialPostId: ULong?,
+    private val initialPage: Int?,
+    private val initialFloor: Int?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadUiState(threadId = threadId))
     val state: StateFlow<ThreadUiState> = _state.asStateFlow()
     val isFavorite = app.container.favoriteRepository.observeExists(threadId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private var job: kotlinx.coroutines.Job? = null
+    private var saveJob: kotlinx.coroutines.Job? = null
+    private var lastVisible: ReadingPosition? = null
 
     init {
-        refresh()
+        val jumpPost = initialPostId
+        val floor = initialFloor ?: 0
+        when {
+            jumpPost != null -> reload(
+                pageNumber = 1,
+                pending = ReadingPosition(jumpPost, floor, initialPage ?: 0),
+                jumpPostId = jumpPost,
+            )
+            floor > 1 -> reload(
+                pageNumber = (initialPage ?: 1).coerceAtLeast(1),
+                pending = ReadingPosition(0uL, floor, initialPage ?: 0),
+            )
+            else -> reload(pageNumber = 1, pending = null)
+        }
+        viewModelScope.launch {
+            val entity = app.container.historyRepository.find(threadId) ?: return@launch
+            val postId = entity.lastVisiblePostId ?: return@launch
+            val floor = entity.lastVisibleFloor ?: 1
+            if (floor <= 1) return@launch
+            val newer = app.container.historyRepository.countNewer(threadId)
+            if (newer >= HistoryRepository.RECENT_POSITION_KEEP) return@launch
+            _state.update {
+                it.copy(savedPosition = ReadingPosition(postId.toULong(), floor, entity.lastPage))
+            }
+        }
     }
 
-    fun refresh() {
+    fun refresh() = reload(pageNumber = 1, pending = null)
+
+    private fun reload(pageNumber: Int, pending: ReadingPosition?, jumpPostId: ULong? = null) {
         if (job?.isActive == true) {
             _state.update { it.copy(refreshing = false) }
             return
@@ -66,11 +105,11 @@ class ThreadViewModel(
                 refreshing = it.page != null,
                 loading = it.page == null,
                 error = null,
-                currentPage = 1,
-                restoreFloor = null,
+                currentPage = pageNumber,
+                pendingRestore = pending,
             )
         }
-        load(pageNumber = 1, reset = true)
+        load(pageNumber = pageNumber, reset = true, jumpPostId = jumpPostId)
     }
 
     fun loadMore() {
@@ -81,13 +120,17 @@ class ThreadViewModel(
 
     fun setSort(sort: ThreadReplySort) {
         if (sort == _state.value.sort) return
-        _state.update { it.copy(sort = sort, page = it.page?.copy(posts = emptyList()), loading = true, hasMore = true) }
+        _state.update {
+            it.copy(sort = sort, page = it.page?.copy(posts = emptyList()), loading = true, hasMore = true, pendingRestore = null)
+        }
         load(pageNumber = 1, reset = true)
     }
 
     fun setOnlyThreadAuthor(enabled: Boolean) {
         if (enabled == _state.value.onlyThreadAuthor) return
-        _state.update { it.copy(onlyThreadAuthor = enabled, page = it.page?.copy(posts = emptyList()), loading = true, hasMore = true) }
+        _state.update {
+            it.copy(onlyThreadAuthor = enabled, page = it.page?.copy(posts = emptyList()), loading = true, hasMore = true, pendingRestore = null)
+        }
         load(pageNumber = 1, reset = true)
     }
 
@@ -211,6 +254,38 @@ class ThreadViewModel(
         _state.update { it.copy(message = null) }
     }
 
+    fun noteReadingPosition(postId: ULong, floor: Int) {
+        val position = ReadingPosition(postId, floor)
+        if (position == lastVisible) return
+        lastVisible = position
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(600)
+            app.container.historyRepository.saveReadingPosition(threadId, position.postId.toLong(), position.floor)
+        }
+    }
+
+    fun flushReadingPosition() {
+        saveJob?.cancel()
+        saveJob = null
+        val position = lastVisible ?: return
+        app.container.historyRepository.saveReadingPosition(threadId, position.postId.toLong(), position.floor)
+    }
+
+    fun restoreReadingPosition() {
+        val position = _state.value.savedPosition ?: return
+        if (job?.isActive == true) return
+        reload(pageNumber = 1, pending = position, jumpPostId = position.postId)
+    }
+
+    fun consumeRestoreTarget() {
+        _state.update { it.copy(pendingRestore = null) }
+    }
+
+    fun restoreFailed() {
+        _state.update { it.copy(pendingRestore = null, message = it.error ?: "上次位置已失效") }
+    }
+
     fun blockUser(id: Long) {
         viewModelScope.launch {
             app.container.blockRepository.add("user", id.toString())
@@ -226,7 +301,7 @@ class ThreadViewModel(
         }
     }
 
-    private fun load(pageNumber: Int, reset: Boolean) {
+    private fun load(pageNumber: Int, reset: Boolean, jumpPostId: ULong? = null) {
         job = viewModelScope.launch {
             runCatching {
                 val blocks = app.container.blockRepository.current()
@@ -235,7 +310,11 @@ class ThreadViewModel(
                     threadId = threadId,
                     page = pageNumber,
                     forumId = forumId ?: _state.value.page?.thread?.forumId,
-                    postId = if (pageNumber == 1) initialPostId else null,
+                    postId = when {
+                        pageNumber != 1 -> null
+                        jumpPostId != null -> jumpPostId
+                        else -> initialPostId
+                    },
                     onlyThreadAuthor = _state.value.onlyThreadAuthor,
                     sort = _state.value.sort,
                 ).let { page ->
@@ -245,6 +324,16 @@ class ThreadViewModel(
                     )
                 }
             }.onSuccess { page ->
+                val jump = jumpPostId
+                if (reset && jump != null) {
+                    val found = page.mainPost?.id == jump || page.posts.any { it.id == jump }
+                    val fallbackPage = _state.value.pendingRestore?.page ?: 0
+                    val loadedPage = page.currentPage.coerceAtLeast(pageNumber)
+                    if (!found && fallbackPage > loadedPage) {
+                        load(pageNumber = fallbackPage, reset = true)
+                        return@onSuccess
+                    }
+                }
                 _state.update {
                     if (reset) {
                         it.copy(
@@ -255,7 +344,6 @@ class ThreadViewModel(
                             error = null,
                             hasMore = page.hasMore,
                             currentPage = page.currentPage.takeIf { value -> value > 0 } ?: pageNumber,
-                            restoreFloor = if (it.page == null) 1 else it.restoreFloor,
                         )
                     } else {
                         val existing = it.page

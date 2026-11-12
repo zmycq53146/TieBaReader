@@ -83,7 +83,7 @@ object Routes {
     const val MAIN = "main"
     const val SEARCH = "search?forum={forum}"
     const val FORUM = "forum/{name}"
-    const val THREAD = "thread/{id}?forumId={forumId}&postId={postId}"
+    const val THREAD = "thread/{id}?forumId={forumId}&postId={postId}&page={page}&floor={floor}"
     const val SUBPOSTS = "subposts/{threadId}/{postId}/{forumId}?forumName={forumName}"
     const val USER = "user/{id}?name={name}"
     const val MEDIA = "media"
@@ -109,8 +109,14 @@ private val tabs = listOf(
     Tab("我的", Icons.Outlined.PersonOutline),
 )
 
-fun threadRoute(id: Long, forumId: Long? = null, postId: ULong? = null): String =
-    "thread/$id?forumId=${forumId ?: -1}&postId=${postId?.toString().orEmpty()}"
+fun threadRoute(
+    id: Long,
+    forumId: Long? = null,
+    postId: ULong? = null,
+    page: Int? = null,
+    floor: Int? = null,
+): String =
+    "thread/$id?forumId=${forumId ?: -1}&postId=${postId?.toString().orEmpty()}&page=${page ?: 0}&floor=${floor ?: 0}"
 
 fun forumRoute(name: String): String = "forum/${Uri.encode(name)}"
 fun userRoute(id: Long, name: String): String = "user/$id?name=${Uri.encode(name)}"
@@ -338,15 +344,21 @@ fun AppNavHost(initialDeepLink: String? = null) {
                     navArgument("id") { type = NavType.LongType },
                     navArgument("forumId") { type = NavType.LongType; defaultValue = -1L },
                     navArgument("postId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("page") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("floor") { type = NavType.IntType; defaultValue = 0 },
                 ),
             ) { entry ->
                 val threadId = entry.arguments?.getLong("id") ?: 0L
                 val forumId = entry.arguments?.getLong("forumId")?.takeIf { it > 0 }
                 val postId = entry.arguments?.getString("postId")?.toULongOrNull()
+                val page = entry.arguments?.getInt("page")?.takeIf { it > 0 }
+                val floor = entry.arguments?.getInt("floor")?.takeIf { it > 0 }
                 ThreadScreen(
                     threadId = threadId,
                     forumId = forumId,
                     initialPostId = postId,
+                    initialPage = page,
+                    initialFloor = floor,
                     onBack = { navController.popBackStack() },
                     onOpenUser = { id, name -> navController.navigate(userRoute(id, name)) },
                     onOpenForum = { navController.navigate(forumRoute(it)) },
@@ -407,7 +419,9 @@ fun AppNavHost(initialDeepLink: String? = null) {
             composable(Routes.HISTORY) {
                 HistoryScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenThread = { navController.navigate(threadRoute(it)) },
+                    onOpenThread = { id, postId, page, floor ->
+                        navController.navigate(threadRoute(id, postId = postId, page = page, floor = floor))
+                    },
                 )
             }
             composable(Routes.FAVORITES) {
