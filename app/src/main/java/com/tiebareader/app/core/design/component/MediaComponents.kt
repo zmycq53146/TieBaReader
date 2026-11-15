@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.decode.BitmapFactoryDecoder
 import coil3.decode.Decoder
 import coil3.decode.StaticImageDecoder
@@ -62,6 +62,7 @@ import coil3.request.ImageRequest
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.theme.LocalAppSettings
+import com.tiebareader.app.core.design.theme.LocalTabVisible
 import com.tiebareader.app.core.media.GifMemoryCache
 import com.tiebareader.app.core.media.GifTypeDetector
 import com.tiebareader.app.core.media.canPlayGif
@@ -213,6 +214,7 @@ private fun MediaCell(
     val shouldPlay = remember(image, settings, cacheVersion) {
         canPlayGif(context, settings, image)
     }
+    val tabVisible = LocalTabVisible.current
     var gifReady by remember(gifUrl, shouldPlay, animated) { mutableStateOf(false) }
     Box(
         modifier
@@ -233,7 +235,7 @@ private fun MediaCell(
         if (animated && shouldPlay && gifUrl != null) {
             GifImage(
                 url = gifUrl,
-                playing = true,
+                playing = tabVisible,
                 contentScale = contentScale,
                 alignment = alignment,
                 showSpinner = false,
@@ -328,17 +330,21 @@ fun StaticAsyncImage(
                 .build()
         }
     }
-    SubcomposeAsyncImage(
-        model = request,
-        contentDescription = contentDescription,
-        contentScale = contentScale,
-        alignment = alignment,
-        modifier = modifier,
-        loading = {
-            ShimmerBox(Modifier.fillMaxSize(), corner = 10)
-        },
-        error = {
-            ImageErrorOverlay(
+    var imageState by remember(request) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+    Box(modifier) {
+        AsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            alignment = alignment,
+            onState = { imageState = it },
+            modifier = Modifier.matchParentSize(),
+        )
+        when (imageState) {
+            is AsyncImagePainter.State.Loading -> ShimmerBox(Modifier.matchParentSize(), corner = 10)
+            is AsyncImagePainter.State.Error -> ImageErrorOverlay(
                 onRetry = {
                     val key = model?.toString()
                     scope.launch {
@@ -350,10 +356,11 @@ fun StaticAsyncImage(
                         retryCount++
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
             )
-        },
-    )
+            else -> Unit
+        }
+    }
 }
 
 @Composable
@@ -511,19 +518,24 @@ fun EmoticonImage(
         Text(label, modifier = modifier)
         return
     }
-    SubcomposeAsyncImage(
-        model = url,
-        contentDescription = label,
-        modifier = modifier.size(size),
-        loading = {},
-        error = {
+    var imageState by remember(url) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        AsyncImage(
+            model = url,
+            contentDescription = label,
+            onState = { imageState = it },
+            modifier = Modifier.matchParentSize(),
+        )
+        if (imageState is AsyncImagePainter.State.Error) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
             )
-        },
-    )
+        }
+    }
 }
 
 @Composable

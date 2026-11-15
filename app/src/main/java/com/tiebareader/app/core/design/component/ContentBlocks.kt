@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.theme.LocalAppSettings
+import com.tiebareader.app.core.design.theme.LocalTabVisible
 import com.tiebareader.app.core.media.GifMemoryCache
 import com.tiebareader.app.core.media.canPlayGif
 import com.tiebareader.app.core.media.gifUrlOf
@@ -179,7 +180,7 @@ private fun InlineGif(image: ImageContent, maxHeight: Dp, onClick: () -> Unit) {
             if (shouldPlay) {
                 GifImage(
                     url = url,
-                    playing = true,
+                    playing = LocalTabVisible.current,
                     showSpinner = false,
                     modifier = Modifier.fillMaxSize(),
                     onLoaded = { gifReady = true },

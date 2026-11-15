@@ -1,6 +1,7 @@
 package com.tiebareader.app
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.room.Room
 import com.tiebareader.app.core.data.AccountStore
 import com.tiebareader.app.core.data.BlockRepository
@@ -18,9 +19,15 @@ import com.tiebareader.app.core.network.TiebaRequestBuilder
 import com.tiebareader.app.core.network.buildOkHttpClient
 import com.tiebareader.app.core.network.createDeviceProfile
 import com.tiebareader.app.feature.media.MediaViewerController
+import com.tiebareader.app.feature.sign.SignForegroundService
+import com.tiebareader.app.feature.sign.SignTaskController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val httpClient by lazy { buildOkHttpClient() }
 
     val requestBuilder by lazy { TiebaRequestBuilder(createDeviceProfile(appContext)) }
@@ -29,6 +36,26 @@ class AppContainer(context: Context) {
     val accountStore by lazy { AccountStore(appContext) }
     val searchHistory by lazy { SearchHistoryStore(appContext) }
     val signStore by lazy { SignStore(appContext) }
+
+    val signTaskController by lazy {
+        SignTaskController(
+            scope = appScope,
+            fetchFollowedForums = { account -> client.followedForums(account) },
+            signForum = { account, forumId, forumName -> client.signForum(account, forumId, forumName) },
+            fetchTbs = { account -> client.fetchTbs(account) },
+            onAccountTbsRefreshed = { account, tbs -> accountStore.updateTbs(account.uid, tbs) },
+            signedToday = { uid -> signStore.signedToday(uid) },
+            markSigned = { uid, forumId -> signStore.markSigned(uid, forumId) },
+            interactionsEnabled = { settings.current().interactionsEnabled },
+            currentAccount = { accountStore.account.value },
+            onTaskActiveChanged = { active ->
+                if (active) {
+                    SignForegroundService.start(appContext)
+                }
+            },
+            elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
+        )
+    }
 
     private val database by lazy {
         Room.databaseBuilder(appContext, TiebaDatabase::class.java, "tieba-lite.db")

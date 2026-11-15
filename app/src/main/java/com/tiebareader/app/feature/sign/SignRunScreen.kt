@@ -1,6 +1,5 @@
 package com.tiebareader.app.feature.sign
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -67,40 +66,35 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.component.EmptyState
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.theme.LocalAnimationLevel
 import com.tiebareader.app.core.design.theme.LocalSignColors
-import com.tiebareader.app.core.model.SignPace
 import com.tiebareader.app.navigation.appViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignRunScreen(
-    ids: List<Long>,
-    randomOrder: Boolean,
-    skipSigned: Boolean,
-    pace: SignPace,
-    restEnabled: Boolean,
     onBack: () -> Unit,
 ) {
-    val app = LocalContext.current.applicationContext as TiebaApplication
-    val vm: SignRunViewModel = appViewModel(
-        key = "sign-run-${ids.hashCode()}-$randomOrder-$skipSigned-${pace.name}-$restEnabled",
-    ) {
-        SignRunViewModel(it, ids, randomOrder, skipSigned, pace, restEnabled)
-    }
+    val vm: SignRunViewModel = appViewModel { SignRunViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showStopConfirm by remember { mutableStateOf(false) }
-    var exitAfterStop by remember { mutableStateOf(false) }
+
+    LifecycleStartEffect(Unit) {
+        vm.setScreenVisible(true)
+        onStopOrDispose {
+            vm.setScreenVisible(false)
+        }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -109,38 +103,19 @@ fun SignRunScreen(
         }
     }
 
-    BackHandler(enabled = state.isRunning) {
-        exitAfterStop = true
-        showStopConfirm = true
-    }
-
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CompactTopAppBar(
                 title = { Text("签到") },
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (state.isRunning) {
-                                exitAfterStop = true
-                                showStopConfirm = true
-                            } else {
-                                onBack()
-                            }
-                        },
-                    ) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     if (state.isRunning) {
-                        TextButton(
-                            onClick = {
-                                exitAfterStop = false
-                                showStopConfirm = true
-                            },
-                        ) { Text("停止") }
+                        TextButton(onClick = { showStopConfirm = true }) { Text("停止") }
                     }
                 },
             )
@@ -168,12 +143,12 @@ fun SignRunScreen(
                     message = state.error.orEmpty(),
                     modifier = Modifier.fillMaxSize().padding(padding),
                     actionLabel = "重试",
-                    onAction = vm::prepare,
+                    onAction = vm::retryPrepare,
                 )
             } else {
                 EmptyState(
                     title = "无需签到",
-                    message = "没有需要签到的贴吧。",
+                    message = state.message ?: "没有需要签到的贴吧。",
                     modifier = Modifier.fillMaxSize().padding(padding),
                     actionLabel = "返回",
                     onAction = onBack,
@@ -184,7 +159,7 @@ fun SignRunScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item(key = "progress") { ProgressCard(state, pace, restEnabled) }
+                item(key = "progress") { ProgressCard(state) }
                 item(key = "grid") {
                     SignForumGrid(state.items, minCellSize = 78.dp) { item ->
                         SignRunForumCell(
@@ -210,7 +185,6 @@ fun SignRunScreen(
                     onClick = {
                         vm.stop()
                         showStopConfirm = false
-                        if (exitAfterStop) onBack()
                     },
                 ) { Text("停止") }
             },
@@ -222,7 +196,7 @@ fun SignRunScreen(
 }
 
 @Composable
-private fun ProgressCard(state: SignRunUiState, pace: SignPace, restEnabled: Boolean) {
+private fun ProgressCard(state: SignRunUiState) {
     val colors = LocalSignColors.current
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -296,13 +270,21 @@ private fun ProgressCard(state: SignRunUiState, pace: SignPace, restEnabled: Boo
                 StatChip("失败", state.failedCount, MaterialTheme.colorScheme.error, onSurfaceVariant)
             }
 
+            val pace = state.pace
             Text(
                 text = "节奏：${pace.label}（间隔约 " +
                     "${pace.minDelayMs.formatDelaySeconds()}~${pace.maxDelayMs.formatDelaySeconds()} 秒" +
-                    (if (restEnabled) "，每 ${pace.restEvery} 个休息" else "") + "）",
+                    (if (state.restEnabled) "，每 ${pace.restEvery} 个休息" else "") + "）",
                 style = MaterialTheme.typography.labelSmall,
                 color = onSurfaceVariant.copy(alpha = 0.8f),
             )
+            if (state.isRunning) {
+                Text(
+                    text = "可退出页面继续浏览，或切到后台运行（通知栏查看进度）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.glyphStart.copy(alpha = 0.85f),
+                )
+            }
         }
     }
 }
@@ -575,10 +557,19 @@ private fun RunBottomBar(
     when (state.phase) {
         SignPhase.LOADING -> Unit
         SignPhase.SIGNING, SignPhase.PAUSED -> Surface(shadowElevation = 8.dp) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onBack,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("后台继续")
+                }
                 Button(
                     onClick = if (state.phase == SignPhase.PAUSED) onResume else onPause,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Text(if (state.phase == SignPhase.PAUSED) "继续" else "暂停")
                 }

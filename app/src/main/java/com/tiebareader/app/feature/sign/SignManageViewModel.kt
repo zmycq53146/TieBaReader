@@ -13,11 +13,18 @@ import kotlinx.coroutines.launch
 
 class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
     private val signStore = app.container.signStore
+    private val controller = app.container.signTaskController
     private val _state = MutableStateFlow(SignManageUiState())
     val state: StateFlow<SignManageUiState> = _state.asStateFlow()
+    val taskState: StateFlow<SignRunUiState> = controller.state
 
     init {
         reload()
+        viewModelScope.launch {
+            signStore.signedUpdates.collect {
+                refreshSignedToday()
+            }
+        }
     }
 
     fun reload() {
@@ -31,9 +38,9 @@ class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
             runCatching { app.container.client.followedForums(account) }
                 .onSuccess { forums ->
                     val knownIds = forums.mapTo(HashSet()) { it.id }
-                    val signed = signStore.signedToday()
-                    val selection = if (signStore.hasSelection()) {
-                        signStore.selectedIds().intersect(knownIds)
+                    val signed = signStore.signedToday(account.uid)
+                    val selection = if (signStore.hasSelection(account.uid)) {
+                        signStore.selectedIds(account.uid).intersect(knownIds)
                     } else {
                         forums.filterNot { it.id in signed }.mapTo(HashSet()) { it.id }
                     }
@@ -58,7 +65,7 @@ class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
     }
 
     fun refreshSignedToday() {
-        val signed = signStore.signedToday()
+        val signed = signStore.signedToday(app.container.accountStore.account.value?.uid)
         _state.update { it.copy(signedToday = signed) }
     }
 
@@ -106,7 +113,23 @@ class SignManageViewModel(private val app: TiebaApplication) : ViewModel() {
     }
 
     fun persistSelection() {
-        signStore.saveSelectedIds(_state.value.selectedIds)
+        signStore.saveSelectedIds(app.container.accountStore.account.value?.uid, _state.value.selectedIds)
+    }
+
+    fun startSign(): Boolean {
+        val current = _state.value
+        val account = app.container.accountStore.account.value
+        persistSelection()
+        return controller.start(
+            account = account,
+            config = SignTaskConfig(
+                ids = current.targetIds.sorted(),
+                randomOrder = current.randomOrder,
+                skipSigned = current.skipSigned,
+                pace = current.pace,
+                restEnabled = current.restEnabled,
+            ),
+        )
     }
 
     fun consumeMessage() {

@@ -108,6 +108,7 @@ val LocalHapticsEnabled = staticCompositionLocalOf { true }
 val LocalDarkTheme = staticCompositionLocalOf { false }
 val LocalSignColors = staticCompositionLocalOf { LightSignColors }
 val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
+val LocalTabVisible = staticCompositionLocalOf { true }
 
 @Composable
 fun TiebaReaderTheme(

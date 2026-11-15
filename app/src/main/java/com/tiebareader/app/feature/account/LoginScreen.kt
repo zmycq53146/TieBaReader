@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -39,9 +40,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.component.ErrorState
 import com.tiebareader.app.feature.home.userMessage
+import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +57,7 @@ fun LoginScreen(onBack: () -> Unit) {
     var loggingIn by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
+    var sessionReady by remember { mutableStateOf(false) }
     val cookieManager = remember { CookieManager.getInstance().apply { setAcceptCookie(true) } }
     val webView = remember {
         WebView(context).apply {
@@ -71,8 +75,19 @@ fun LoginScreen(onBack: () -> Unit) {
                     pageLoaded = true
                 }
             }
-            loadUrl("https://tieba.baidu.com/index.html")
         }
+    }
+
+    suspend fun resetAndLoadLoginPage() {
+        pageLoaded = false
+        sessionReady = false
+        clearLocalWebSession(cookieManager, webView)
+        sessionReady = true
+        webView.loadUrl(LOGIN_ENTRY_URL)
+    }
+
+    LaunchedEffect(Unit) {
+        resetAndLoadLoginPage()
     }
 
     DisposableEffect(Unit) {
@@ -82,26 +97,25 @@ fun LoginScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(pageLoaded) {
-        if (!pageLoaded) return@LaunchedEffect
+    LaunchedEffect(sessionReady, pageLoaded) {
+        if (!sessionReady || !pageLoaded) return@LaunchedEffect
         while (isActive) {
             val cookies = cookieManager.getCookie("https://tieba.baidu.com").orEmpty()
             val bduss = cookies.cookieValue("BDUSS")
             val stoken = cookies.cookieValue("STOKEN")
             if (!bduss.isNullOrBlank() && !stoken.isNullOrBlank() && !loggingIn && error == null) {
                 loggingIn = true
-                scope.launch {
-                    runCatching { app.container.client.login(bduss, stoken) }
-                        .onSuccess { account ->
-                            app.container.accountStore.save(account)
-                            loggingIn = false
-                            onBack()
-                        }
-                        .onFailure {
-                            loggingIn = false
-                            error = it.userMessage()
-                        }
-                }
+                runCatching { app.container.client.login(bduss, stoken) }
+                    .onSuccess { account ->
+                        app.container.accountStore.save(account)
+                        clearLocalWebSession(cookieManager, webView)
+                        loggingIn = false
+                        onBack()
+                    }
+                    .onFailure {
+                        loggingIn = false
+                        error = it.userMessage()
+                    }
                 break
             }
             delay(900)
@@ -116,13 +130,13 @@ fun LoginScreen(onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
-                title = { Text("登录贴吧账号") },
+                title = { Text("添加或登录贴吧账号") },
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                "通过百度通行证登录。应用只保存加密后的 BDUSS 与 STOKEN，不保存密码。登录不会自动开启发帖或回复。",
+                "通过百度通行证登录。应用本地加密保存每个账号的 BDUSS 与 STOKEN，不保存密码；添加新账号不会顶掉已登录账号。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -142,8 +156,7 @@ fun LoginScreen(onBack: () -> Unit) {
                         message = error.orEmpty(),
                         onRetry = {
                             error = null
-                            pageLoaded = false
-                            webView.loadUrl("https://tieba.baidu.com/index.html")
+                            scope.launch { resetAndLoadLoginPage() }
                         },
                     )
                 } else {
@@ -172,6 +185,19 @@ fun LoginScreen(onBack: () -> Unit) {
         }
     }
 }
+
+private suspend fun clearLocalWebSession(cookieManager: CookieManager, webView: WebView) {
+    suspendCancellableCoroutine { cont ->
+        cookieManager.removeAllCookies {
+            if (cont.isActive) cont.resume(Unit)
+        }
+    }
+    cookieManager.flush()
+    WebStorage.getInstance().deleteAllData()
+    webView.clearHistory()
+}
+
+private const val LOGIN_ENTRY_URL = "https://tieba.baidu.com/index.html"
 
 private fun String.cookieValue(name: String): String? =
     split(';').map { it.trim() }.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')

@@ -223,58 +223,62 @@ private fun ThreadPreview(
     fallback: String,
     maxLines: Int,
 ) {
-    val inlineContent = mutableMapOf<String, InlineTextContent>()
-    val annotated = buildAnnotatedString {
-        var appended = false
-        blocks.forEachIndexed { index, block ->
-            when (block) {
-                is ContentBlock.Text -> {
-                    val value = block.text.trim()
-                    if (value.isEmpty()) return@forEachIndexed
-                    if (appended) append(' ')
-                    append(value)
-                    appended = true
-                }
-                is ContentBlock.Link -> {
-                    val value = block.text.trim()
-                    if (value.isEmpty()) return@forEachIndexed
-                    if (appended) append(' ')
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(value) }
-                    appended = true
-                }
-                is ContentBlock.Mention -> {
-                    if (appended) append(' ')
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("@${block.name}") }
-                    appended = true
-                }
-                is ContentBlock.Emoticon -> {
-                    if (appended) append(' ')
-                    val key = "emoticon_$index"
-                    appendInlineContent(key, TiebaEmoticon.label(block))
-                    inlineContent[key] = InlineTextContent(
-                        Placeholder(
-                            width = 18.sp,
-                            height = 18.sp,
-                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                        ),
-                    ) {
-                        EmoticonImage(block, size = 18.dp)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val (annotated, inlineContent) = remember(blocks, primaryColor) {
+        val inlineMap = mutableMapOf<String, InlineTextContent>()
+        val text = buildAnnotatedString {
+            var appended = false
+            blocks.forEachIndexed { index, block ->
+                when (block) {
+                    is ContentBlock.Text -> {
+                        val value = block.text.trim()
+                        if (value.isEmpty()) return@forEachIndexed
+                        if (appended) append(' ')
+                        append(value)
+                        appended = true
                     }
-                    appended = true
+                    is ContentBlock.Link -> {
+                        val value = block.text.trim()
+                        if (value.isEmpty()) return@forEachIndexed
+                        if (appended) append(' ')
+                        withStyle(SpanStyle(color = primaryColor)) { append(value) }
+                        appended = true
+                    }
+                    is ContentBlock.Mention -> {
+                        if (appended) append(' ')
+                        withStyle(SpanStyle(color = primaryColor)) { append("@${block.name}") }
+                        appended = true
+                    }
+                    is ContentBlock.Emoticon -> {
+                        if (appended) append(' ')
+                        val key = "emoticon_$index"
+                        appendInlineContent(key, TiebaEmoticon.label(block))
+                        inlineMap[key] = InlineTextContent(
+                            Placeholder(
+                                width = 18.sp,
+                                height = 18.sp,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            EmoticonImage(block, size = 18.dp)
+                        }
+                        appended = true
+                    }
+                    is ContentBlock.Voice -> {
+                        if (appended) append(' ')
+                        append("[语音]")
+                        appended = true
+                    }
+                    is ContentBlock.Video -> {
+                        if (appended) append(' ')
+                        append("[视频]")
+                        appended = true
+                    }
+                    is ContentBlock.Image -> Unit
                 }
-                is ContentBlock.Voice -> {
-                    if (appended) append(' ')
-                    append("[语音]")
-                    appended = true
-                }
-                is ContentBlock.Video -> {
-                    if (appended) append(' ')
-                    append("[视频]")
-                    appended = true
-                }
-                is ContentBlock.Image -> Unit
             }
         }
+        text to inlineMap
     }
     if (annotated.text.isEmpty()) {
         Text(

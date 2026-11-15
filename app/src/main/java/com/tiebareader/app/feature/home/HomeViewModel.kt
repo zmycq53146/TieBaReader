@@ -7,9 +7,12 @@ import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.data.blocksThread
 import com.tiebareader.app.core.model.ThreadSummary
 import com.tiebareader.app.core.network.TiebaException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -30,10 +33,17 @@ class HomeViewModel(private val app: TiebaApplication) : ViewModel() {
     private val _state = MutableStateFlow(HomeUiState(loading = true))
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
     private var page = 0
-    private var loadingJob: kotlinx.coroutines.Job? = null
+    private var loadingJob: Job? = null
 
     init {
-        refresh()
+        viewModelScope.launch {
+            app.container.accountStore.account
+                .map { it?.uid }
+                .distinctUntilChanged()
+                .collect {
+                    reloadForAccountChange()
+                }
+        }
     }
 
     fun refresh() {
@@ -63,6 +73,13 @@ class HomeViewModel(private val app: TiebaApplication) : ViewModel() {
             app.container.blockRepository.add("user", id.toString())
             _state.update { state -> state.copy(threads = state.threads.filterNot { it.author.id == id }) }
         }
+    }
+
+    private fun reloadForAccountChange() {
+        loadingJob?.cancel()
+        page = 0
+        _state.value = HomeUiState(loading = true)
+        load(reset = true)
     }
 
     private fun load(reset: Boolean) {

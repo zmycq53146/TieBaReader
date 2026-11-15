@@ -30,7 +30,11 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import com.tiebareader.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tiebareader.app.TiebaApplication
+import com.tiebareader.app.core.design.theme.LocalTabVisible
 import com.tiebareader.app.core.design.component.Avatar
 import com.tiebareader.app.core.design.component.EmptyState
 import com.tiebareader.app.core.design.component.ErrorState
@@ -50,6 +55,7 @@ import com.tiebareader.app.core.design.component.tapToScrollToTop
 import com.tiebareader.app.core.design.formatTime
 import com.tiebareader.app.core.model.MessageItem
 import com.tiebareader.app.core.model.UserSummary
+import com.tiebareader.app.feature.account.AccountSwitcherSheet
 import com.tiebareader.app.navigation.appViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,8 +68,26 @@ fun MessagesScreen(
     val vm: MessagesViewModel = appViewModel { MessagesViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
+    val accounts by app.container.accountStore.accounts.collectAsStateWithLifecycle()
+    var showAccountSwitcher by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scrollToTopState = rememberScrollToTopState()
+    val tabVisible = LocalTabVisible.current
+
+    LaunchedEffect(tabVisible) {
+        vm.setVisible(tabVisible)
+    }
+
+    if (showAccountSwitcher) {
+        AccountSwitcherSheet(
+            accounts = accounts,
+            activeAccount = account,
+            onDismiss = { showAccountSwitcher = false },
+            onSelectAccount = { uid -> app.container.accountStore.switchAccount(uid) },
+            onRemoveAccount = { uid -> app.container.accountStore.removeAccount(uid) },
+            onAddAccount = onLogin,
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -95,15 +119,26 @@ fun MessagesScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.padding(top = 10.dp))
-                Text("登录后查看回复和 @", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (accounts.isNotEmpty()) "当前为匿名浏览" else "登录后查看回复和 @",
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 Spacer(Modifier.padding(top = 6.dp))
                 Text(
-                    "消息页只读，不会在列表里直接回复，减少误触。",
+                    if (accounts.isNotEmpty()) {
+                        "已保存 ${accounts.size} 个账号，切换后即可查看消息。"
+                    } else {
+                        "消息页只读，不会在列表里直接回复，减少误触。"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.padding(top = 14.dp))
-                Button(onClick = onLogin) { Text("登录") }
+                if (accounts.isNotEmpty()) {
+                    Button(onClick = { showAccountSwitcher = true }) { Text("切换账号") }
+                } else {
+                    Button(onClick = onLogin) { Text("登录") }
+                }
             }
         } else {
             Column(Modifier.fillMaxSize().padding(padding)) {

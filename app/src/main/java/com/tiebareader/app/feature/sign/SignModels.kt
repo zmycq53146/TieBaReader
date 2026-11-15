@@ -61,6 +61,14 @@ data class SignManageUiState(
         }
 }
 
+data class SignTaskConfig(
+    val ids: List<Long>,
+    val randomOrder: Boolean,
+    val skipSigned: Boolean,
+    val pace: SignPace,
+    val restEnabled: Boolean,
+)
+
 data class SignRunUiState(
     val items: List<SignForumItem> = emptyList(),
     val phase: SignPhase = SignPhase.LOADING,
@@ -69,6 +77,13 @@ data class SignRunUiState(
     val nextDelayRemainingMs: Long = 0L,
     val error: String? = null,
     val message: String? = null,
+    val pace: SignPace = SignPace.Fast,
+    val restEnabled: Boolean = false,
+    val accountUid: String? = null,
+    val accountName: String? = null,
+    val hasUnreadResult: Boolean = false,
+    val stoppedByUser: Boolean = false,
+    val hasActiveTask: Boolean = false,
 ) {
     val nextDelaySeconds: Int
         get() = if (nextDelayRemainingMs <= 0L) 0 else ((nextDelayRemainingMs + 999L) / 1000L).toInt()
@@ -91,7 +106,7 @@ data class SignRunUiState(
     val activeForum: Forum?
         get() = currentId?.let { id -> items.firstOrNull { it.forum.id == id }?.forum }
             ?: items.firstOrNull { it.status == SignStatus.PENDING }?.forum
-    val isRunning: Boolean get() = phase == SignPhase.SIGNING || phase == SignPhase.PAUSED
+    val isRunning: Boolean get() = hasActiveTask && (phase == SignPhase.LOADING || phase == SignPhase.SIGNING || phase == SignPhase.PAUSED)
 }
 
 fun Long.formatDelaySeconds(): String {

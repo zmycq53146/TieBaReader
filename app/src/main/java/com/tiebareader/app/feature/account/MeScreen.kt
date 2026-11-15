@@ -3,7 +3,6 @@ package com.tiebareader.app.feature.account
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,15 +19,17 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,23 +63,21 @@ fun MeScreen(
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
-    var showLogout by remember { mutableStateOf(false) }
+    val accounts by app.container.accountStore.accounts.collectAsStateWithLifecycle()
+    var showAccountSwitcher by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
-    if (showLogout) {
-        AlertDialog(
-            onDismissRequest = { showLogout = false },
-            title = { Text("退出登录") },
-            text = { Text("退出后本地 Cookie 会被清除，匿名浏览不受影响。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    app.container.accountStore.clear()
-                    showLogout = false
-                }) { Text("退出") }
-            },
-            dismissButton = { TextButton(onClick = { showLogout = false }) { Text("取消") } },
+    if (showAccountSwitcher) {
+        AccountSwitcherSheet(
+            accounts = accounts,
+            activeAccount = account,
+            onDismiss = { showAccountSwitcher = false },
+            onSelectAccount = { uid -> app.container.accountStore.switchAccount(uid) },
+            onRemoveAccount = { uid -> app.container.accountStore.removeAccount(uid) },
+            onAddAccount = onLogin,
         )
     }
+
     if (showAbout) {
         AlertDialog(
             onDismissRequest = { showAbout = false },
@@ -115,61 +114,102 @@ fun MeScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (account == null) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("贴吧阅读器", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.padding(top = 4.dp))
-                    Text(
-                        "默认只读，匿名也能浏览",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Spacer(Modifier.padding(top = 14.dp))
-                    Button(onClick = onLogin) { Text("登录贴吧账号") }
-                }
-            } else {
-                val signedIn = account!!
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable {
-                            onOpenProfile(signedIn.uid.toLongOrNull() ?: 0, signedIn.name)
-                        }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(
-                        UserSummary(
-                            id = signedIn.uid.toLongOrNull() ?: 0,
-                            displayName = signedIn.name,
-                            portraitUrl = signedIn.portraitUrl,
-                        ),
-                        size = 56,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            signedIn.name.ifBlank { "贴吧用户" },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
+            when {
+                account != null -> {
+                    val signedIn = account!!
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable {
+                                onOpenProfile(signedIn.uid.toLongOrNull() ?: 0, signedIn.name)
+                            }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(
+                            UserSummary(
+                                id = signedIn.uid.toLongOrNull() ?: 0,
+                                displayName = signedIn.name,
+                                portraitUrl = signedIn.portraitUrl,
+                            ),
+                            size = 56,
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                signedIn.name.ifBlank { "贴吧用户" },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val subtitle = if (accounts.size > 1) {
+                                "UID ${signedIn.uid} · 已存 ${accounts.size} 个账号"
+                            } else {
+                                "UID ${signedIn.uid}"
+                            }
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        FilledTonalButton(onClick = { showAccountSwitcher = true }) {
+                            Icon(
+                                Icons.Outlined.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("切换")
+                        }
+                    }
+                }
+                accounts.isNotEmpty() -> {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("匿名浏览中", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.padding(top = 4.dp))
                         Text(
-                            "UID ${signedIn.uid}",
-                            style = MaterialTheme.typography.labelSmall,
+                            "已保存 ${accounts.size} 个账号，切换后即可继续浏览关注和消息",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.padding(top = 14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { showAccountSwitcher = true }) {
+                                Text("切换账号")
+                            }
+                            OutlinedButton(onClick = onLogin) {
+                                Text("添加账号")
+                            }
+                        }
                     }
-                    IconButton(onClick = { showLogout = true }) {
-                        Icon(Icons.Outlined.Logout, contentDescription = "退出登录")
+                }
+                else -> {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("贴吧阅读器", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.padding(top = 4.dp))
+                        Text(
+                            "默认只读，匿名也能浏览",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Spacer(Modifier.padding(top = 14.dp))
+                        Button(onClick = onLogin) { Text("登录贴吧账号") }
                     }
                 }
             }

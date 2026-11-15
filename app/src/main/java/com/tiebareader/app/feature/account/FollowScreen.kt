@@ -68,6 +68,7 @@ import com.tiebareader.app.core.design.displayForumName
 import com.tiebareader.app.core.design.component.EmptyState
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.component.SectionHeader
+import com.tiebareader.app.core.design.theme.LocalSignColors
 import com.tiebareader.app.core.model.Forum
 import com.tiebareader.app.navigation.appViewModel
 
@@ -108,15 +109,19 @@ fun FollowScreen(
     onOpenForum: (String) -> Unit,
     onOpenUser: (Long, String) -> Unit,
     onOpenSign: () -> Unit,
+    onOpenSignRun: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as TiebaApplication
     val vm: FollowViewModel = appViewModel { FollowViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
+    val accounts by app.container.accountStore.accounts.collectAsStateWithLifecycle()
+    val signTaskState by app.container.signTaskController.state.collectAsStateWithLifecycle()
     val recentForums by vm.recentForums.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val favoriteNames = remember(favorites) { favorites.mapTo(HashSet()) { it.name } }
     var managingFavorites by remember { mutableStateOf(false) }
+    var showAccountSwitcher by remember { mutableStateOf(false) }
 
     val followedForums = remember(state.forums, favoriteNames) {
         state.forums.filterNot { it.name in favoriteNames }
@@ -138,15 +143,36 @@ fun FollowScreen(
                         IconButton(onClick = vm::refresh) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
                         }
+                    }
+                    val hasSignActivity = signTaskState.isRunning || signTaskState.hasUnreadResult
+                    if (account != null || hasSignActivity) {
                         IconButton(
-                            onClick = onOpenSign,
-                            modifier = Modifier.semantics { contentDescription = "一键签到" },
+                            onClick = { if (hasSignActivity) onOpenSignRun() else onOpenSign() },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (hasSignActivity) "查看签到进度" else "一键签到"
+                            },
                         ) {
-                            Text(
-                                "签",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "签",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (hasSignActivity) {
+                                        LocalSignColors.current.glyphStart
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                                if (hasSignActivity) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 1.dp, end = 1.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(LocalSignColors.current.ringMid),
+                                    )
+                                }
+                            }
                         }
                     }
                 },
@@ -168,7 +194,13 @@ fun FollowScreen(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
                 if (account == null) {
-                    item(key = "login", span = { GridItemSpan(maxLineSpan) }) { LoginPromptCard(onLogin) }
+                    item(key = "login", span = { GridItemSpan(maxLineSpan) }) {
+                        LoginPromptCard(
+                            savedAccountCount = accounts.size,
+                            onLogin = onLogin,
+                            onSwitchAccount = { showAccountSwitcher = true },
+                        )
+                    }
                 }
 
                 if (recentForums.isNotEmpty()) {
@@ -269,10 +301,25 @@ fun FollowScreen(
             },
         )
     }
+
+    if (showAccountSwitcher) {
+        AccountSwitcherSheet(
+            accounts = accounts,
+            activeAccount = account,
+            onDismiss = { showAccountSwitcher = false },
+            onSelectAccount = { uid -> app.container.accountStore.switchAccount(uid) },
+            onRemoveAccount = { uid -> app.container.accountStore.removeAccount(uid) },
+            onAddAccount = onLogin,
+        )
+    }
 }
 
 @Composable
-private fun LoginPromptCard(onLogin: () -> Unit) {
+private fun LoginPromptCard(
+    savedAccountCount: Int,
+    onLogin: () -> Unit,
+    onSwitchAccount: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -288,15 +335,26 @@ private fun LoginPromptCard(onLogin: () -> Unit) {
             modifier = Modifier.size(36.dp),
         )
         Spacer(Modifier.height(10.dp))
-        Text("登录后同步关注的吧", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (savedAccountCount > 0) "当前为匿名浏览" else "登录后同步关注的吧",
+            style = MaterialTheme.typography.titleMedium,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
-            "匿名浏览不受影响，登录仅用于关注、收藏和签到。",
+            if (savedAccountCount > 0) {
+                "已保存 $savedAccountCount 个账号，切换后即可查看关注的吧。"
+            } else {
+                "匿名浏览不受影响，登录仅用于关注、收藏和签到。"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onLogin) { Text("登录贴吧账号") }
+        if (savedAccountCount > 0) {
+            Button(onClick = onSwitchAccount) { Text("切换账号") }
+        } else {
+            Button(onClick = onLogin) { Text("登录贴吧账号") }
+        }
     }
 }
 

@@ -8,10 +8,12 @@ import com.tiebareader.app.core.data.RecentForumEntity
 import com.tiebareader.app.core.model.Account
 import com.tiebareader.app.core.model.Forum
 import com.tiebareader.app.feature.home.userMessage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,6 +27,7 @@ data class FollowUiState(
 class FollowViewModel(private val app: TiebaApplication) : ViewModel() {
     private val _state = MutableStateFlow(FollowUiState())
     val state: StateFlow<FollowUiState> = _state.asStateFlow()
+    private var refreshJob: Job? = null
 
     val recentForums: StateFlow<List<RecentForumEntity>> = app.container.forumLocalRepository.recent.stateIn(
         viewModelScope,
@@ -39,18 +42,25 @@ class FollowViewModel(private val app: TiebaApplication) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            app.container.accountStore.account.collect { account ->
-                if (account == null) {
-                    _state.value = FollowUiState()
-                } else {
-                    refresh(account)
+            app.container.accountStore.account
+                .distinctUntilChangedBy { it?.uid }
+                .collect { account ->
+                    refreshJob?.cancel()
+                    if (account == null) {
+                        _state.value = FollowUiState()
+                    } else {
+                        _state.value = FollowUiState(loading = true)
+                        refresh(account)
+                    }
                 }
-            }
         }
     }
 
     fun refresh() {
-        app.container.accountStore.account.value?.let(::refresh)
+        app.container.accountStore.account.value?.let { account ->
+            refreshJob?.cancel()
+            refresh(account)
+        }
     }
 
     fun toggleFavorite(forum: Forum) {
@@ -62,7 +72,7 @@ class FollowViewModel(private val app: TiebaApplication) : ViewModel() {
     }
 
     private fun refresh(account: Account) {
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             runCatching { app.container.client.followedForums(account) }
                 .onSuccess { forums -> _state.update { it.copy(forums = forums, loading = false, error = null) } }

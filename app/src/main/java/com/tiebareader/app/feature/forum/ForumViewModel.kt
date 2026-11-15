@@ -46,6 +46,11 @@ class ForumViewModel(
 
     init {
         refresh()
+        viewModelScope.launch {
+            app.container.signStore.signedUpdates.collect {
+                refreshSignedToday()
+            }
+        }
     }
 
     fun refresh() {
@@ -96,12 +101,14 @@ class ForumViewModel(
 
     private fun markSignedToday() {
         val forumId = _state.value.forum.id
-        if (forumId > 0) app.container.signStore.markSigned(forumId)
+        val uid = app.container.accountStore.account.value?.uid
+        if (forumId > 0) app.container.signStore.markSigned(uid, forumId)
     }
 
     private fun refreshSignedToday() {
         val forumId = _state.value.forum.id
-        val signed = forumId > 0 && app.container.signStore.signedToday().contains(forumId)
+        val uid = app.container.accountStore.account.value?.uid
+        val signed = forumId > 0 && app.container.signStore.signedToday(uid).contains(forumId)
         _state.update { it.copy(isSignedToday = signed) }
     }
 
