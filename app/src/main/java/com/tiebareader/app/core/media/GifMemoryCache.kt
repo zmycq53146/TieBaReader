@@ -15,6 +15,7 @@ object GifMemoryCache {
     private val animatedUrls = mutableSetOf<String>()
     private val loadedUrls = mutableSetOf<String>()
     private val staticUrls = mutableSetOf<String>()
+    private val aspectRatios = mutableMapOf<String, Float>()
 
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -34,6 +35,22 @@ object GifMemoryCache {
     @Synchronized
     fun isLoaded(url: String?): Boolean =
         !url.isNullOrBlank() && (url in loadedUrls || cache.get(url) != null)
+
+    @Synchronized
+    fun markLoaded(url: String) {
+        if (url.isBlank()) return
+        if (loadedUrls.add(url)) _version.value += 1
+    }
+
+    @Synchronized
+    fun putAspect(url: String, aspect: Float) {
+        if (url.isBlank() || aspect <= 0f) return
+        aspectRatios[url] = aspect
+    }
+
+    @Synchronized
+    fun getAspect(url: String?): Float? =
+        if (url.isNullOrBlank()) null else aspectRatios[url]
 
     @Synchronized
     fun markAnimated(url: String, loaded: Boolean = false) {
@@ -66,6 +83,7 @@ object GifMemoryCache {
         animatedUrls.clear()
         loadedUrls.clear()
         staticUrls.clear()
+        aspectRatios.clear()
         _version.value += 1
     }
 }

@@ -45,6 +45,7 @@ import coil3.SingletonImageLoader
 import com.tiebareader.app.BuildConfig
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.component.SectionHeader
+import com.tiebareader.app.core.media.GifMemoryCache
 import com.tiebareader.app.core.model.GifPolicy
 import com.tiebareader.app.core.model.ImageQuality
 import com.tiebareader.app.core.model.ThemeMode
@@ -224,6 +225,7 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth().clickable {
                         SingletonImageLoader.get(context).diskCache?.clear()
                         SingletonImageLoader.get(context).memoryCache?.clear()
+                        GifMemoryCache.clear()
                         MediaShare.clearSharedCache(context)
                     }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -42,7 +42,55 @@ fun canPlayGif(
 }
 
 fun isAnimatedImage(image: ImageContent): Boolean =
-    image.isAnimated || GifMemoryCache.isAnimated(gifUrlOf(image))
+    image.isAnimated ||
+        GifMemoryCache.isAnimated(gifUrlOf(image)) ||
+        GifMemoryCache.isAnimated(image.originalUrl)
+
+fun originalUrlOf(image: ImageContent): String? =
+    if (isAnimatedImage(image)) gifUrlOf(image) else image.originalUrl?.takeIf { it.isNotBlank() }
+
+fun canLoadOriginalImage(image: ImageContent?): Boolean {
+    if (image == null) return false
+    if (isAnimatedImage(image)) return !gifUrlOf(image).isNullOrBlank()
+    return image.hasOriginal
+}
+
+fun isOriginalLoaded(image: ImageContent?): Boolean {
+    if (image == null) return false
+    val url = originalUrlOf(image)
+    val original = image.originalUrl?.takeIf { it.isNotBlank() }
+    return GifMemoryCache.isLoaded(url) || GifMemoryCache.isLoaded(original)
+}
+
+fun shouldAutoLoadOriginal(
+    hasOriginal: Boolean,
+    cached: Boolean,
+    imageQuality: ImageQuality,
+    dataSaver: Boolean,
+    autoLoadOriginal: Boolean,
+    onWifi: Boolean,
+): Boolean {
+    if (!hasOriginal) return false
+    if (cached) return true
+    if (dataSaver) return false
+    return when (imageQuality) {
+        ImageQuality.Original -> true
+        ImageQuality.Saver -> false
+        ImageQuality.Smart -> autoLoadOriginal || onWifi
+    }
+}
+
+fun shouldAutoLoadOriginal(context: Context, settings: AppSettings, image: ImageContent?): Boolean {
+    if (image == null) return false
+    return shouldAutoLoadOriginal(
+        hasOriginal = canLoadOriginalImage(image),
+        cached = isOriginalLoaded(image),
+        imageQuality = settings.imageQuality,
+        dataSaver = settings.dataSaver,
+        autoLoadOriginal = settings.autoLoadOriginal,
+        onWifi = isOnWifi(context),
+    )
+}
 
 fun canPlayGif(context: Context, settings: AppSettings, image: ImageContent): Boolean {
     if (!isAnimatedImage(image)) return false
@@ -50,7 +98,7 @@ fun canPlayGif(context: Context, settings: AppSettings, image: ImageContent): Bo
     return canPlayGif(
         isAnimated = true,
         hasUrl = url.isNotBlank(),
-        cached = GifMemoryCache.isLoaded(url),
+        cached = isOriginalLoaded(image),
         policy = settings.gifPolicy,
         dataSaver = settings.dataSaver,
         imageQuality = settings.imageQuality,
@@ -99,8 +147,25 @@ fun isOnWifi(context: Context): Boolean {
     return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
 }
 
-fun shouldAutoPlayGif(context: Context, policy: GifPolicy): Boolean = when (policy) {
-    GifPolicy.Always -> true
-    GifPolicy.Never -> false
-    GifPolicy.WifiOnly -> isOnWifi(context)
+fun shouldAutoPlayGif(
+    policy: GifPolicy,
+    onWifi: Boolean,
+    cached: Boolean = false,
+): Boolean {
+    if (cached) return true
+    return when (policy) {
+        GifPolicy.Always -> true
+        GifPolicy.Never -> false
+        GifPolicy.WifiOnly -> onWifi
+    }
 }
+
+fun shouldAutoPlayGif(
+    context: Context,
+    policy: GifPolicy,
+    image: ImageContent? = null,
+): Boolean = shouldAutoPlayGif(
+    policy = policy,
+    onWifi = isOnWifi(context),
+    cached = isOriginalLoaded(image),
+)

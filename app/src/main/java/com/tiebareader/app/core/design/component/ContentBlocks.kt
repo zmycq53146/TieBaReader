@@ -172,11 +172,14 @@ private fun InlineGif(image: ImageContent, maxHeight: Dp, onClick: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            StaticAsyncImage(
-                model = image.thumbnailUrl ?: image.originalUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // GIF 加载完成后隐藏静态预览，避免透明帧透出第一帧预览图
+            if (!(shouldPlay && gifReady)) {
+                StaticAsyncImage(
+                    model = image.thumbnailUrl ?: image.originalUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             if (shouldPlay) {
                 GifImage(
                     url = url,

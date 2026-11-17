@@ -114,4 +114,35 @@ class GifPlaybackTest {
         )
         assertFalse(image.hasOriginal)
     }
+
+    @Test
+    fun cachedOriginalAlwaysAutoLoadsInViewer() {
+        assertTrue(
+            shouldAutoLoadOriginal(
+                hasOriginal = true,
+                cached = true,
+                imageQuality = ImageQuality.Saver,
+                dataSaver = true,
+                autoLoadOriginal = false,
+                onWifi = false,
+            ),
+        )
+        assertFalse(
+            shouldAutoLoadOriginal(
+                hasOriginal = true,
+                cached = false,
+                imageQuality = ImageQuality.Smart,
+                dataSaver = false,
+                autoLoadOriginal = false,
+                onWifi = false,
+            ),
+        )
+    }
+
+    @Test
+    fun cachedGifAlwaysAutoPlaysInViewer() {
+        assertTrue(shouldAutoPlayGif(policy = GifPolicy.Never, onWifi = false, cached = true))
+        assertTrue(shouldAutoPlayGif(policy = GifPolicy.WifiOnly, onWifi = false, cached = true))
+        assertFalse(shouldAutoPlayGif(policy = GifPolicy.WifiOnly, onWifi = false, cached = false))
+    }
 }

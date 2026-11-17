@@ -206,7 +206,7 @@ private fun MediaCell(
     val settings = LocalAppSettings.current
     val cacheVersion by GifMemoryCache.version.collectAsState()
     val gifUrl = remember(image) { gifUrlOf(image) }
-    val animated = isAnimatedImage(image)
+    val animated = remember(image, cacheVersion) { isAnimatedImage(image) }
     val app = context.applicationContext as TiebaApplication
     LaunchedEffect(gifUrl, image.isAnimated) {
         if (!image.isAnimated) GifTypeDetector.detect(app.container.client.httpClient, gifUrl)
@@ -216,6 +216,7 @@ private fun MediaCell(
     }
     val tabVisible = LocalTabVisible.current
     var gifReady by remember(gifUrl, shouldPlay, animated) { mutableStateOf(false) }
+    val showGif = animated && shouldPlay && gifUrl != null
     Box(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -225,16 +226,19 @@ private fun MediaCell(
                 onLongClick = { menuExpanded = true },
             ),
     ) {
-        StaticAsyncImage(
-            model = image.thumbnailUrl ?: image.originalUrl,
-            contentDescription = null,
-            contentScale = contentScale,
-            alignment = alignment,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (animated && shouldPlay && gifUrl != null) {
+        // GIF 加载完成后隐藏静态预览，避免透明帧透出第一帧预览图
+        if (!showGif || !gifReady) {
+            StaticAsyncImage(
+                model = image.thumbnailUrl ?: image.originalUrl,
+                contentDescription = null,
+                contentScale = contentScale,
+                alignment = alignment,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (showGif) {
             GifImage(
-                url = gifUrl,
+                url = gifUrl!!,
                 playing = tabVisible,
                 contentScale = contentScale,
                 alignment = alignment,
@@ -371,46 +375,60 @@ fun GifImage(
     contentScale: ContentScale = ContentScale.Fit,
     alignment: Alignment = Alignment.Center,
     showSpinner: Boolean = true,
+    attempt: Int = 0,
     onLoaded: (() -> Unit)? = null,
+    onError: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-        if (playing) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = contentScale,
-                alignment = alignment,
-                modifier = modifier,
-                onSuccess = { onLoaded?.invoke() },
-            )
-        } else {
-            StaticAsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = contentScale,
-                alignment = alignment,
-                modifier = modifier,
-            )
+        val request = remember(context, url, playing, attempt) {
+            ImageRequest.Builder(context)
+                .data(url)
+                .apply {
+                    if (!playing) decoderFactory(staticImageDecoderFactory())
+                    if (attempt > 0) memoryCacheKeyExtra("attempt", attempt.toString())
+                }
+                .build()
         }
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = contentScale,
+            alignment = alignment,
+            modifier = modifier,
+            onSuccess = {
+                GifMemoryCache.markAnimated(url, loaded = true)
+                onLoaded?.invoke()
+            },
+            onError = { onError?.invoke() },
+        )
         return
     }
-    val context = LocalContext.current
     val app = context.applicationContext as TiebaApplication
-    val bytes by produceState<ByteArray?>(initialValue = GifMemoryCache.get(url), url) {
+    val bytes by produceState<ByteArray?>(initialValue = GifMemoryCache.get(url), url, attempt) {
         if (value != null) return@produceState
         val loaded = withContext(Dispatchers.IO) {
-            runCatching {
+            val diskBytes = runCatching {
+                SingletonImageLoader.get(context).diskCache?.openSnapshot(url)?.use { snapshot ->
+                    snapshot.data.toFile().readBytes()
+                }
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
+            diskBytes ?: runCatching {
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
                     .header(ImageDownloadProgressTracker.HEADER, url)
                     .build()
-                app.container.client.httpClient.newCall(request).execute().use { it.body.bytes() }
-            }.getOrNull()
+                app.container.client.httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) response.body.bytes() else null
+                }
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
         }
         if (loaded != null) {
             GifMemoryCache.put(url, loaded)
             value = loaded
+        } else {
+            onError?.invoke()
         }
     }
     val drawable = remember(bytes) {
@@ -422,15 +440,26 @@ fun GifImage(
     }
     var frameTick by remember(drawable) { mutableIntStateOf(0) }
     LaunchedEffect(drawable) {
-        if (drawable != null) onLoaded?.invoke()
+        if (drawable != null) {
+            val width = drawable.intrinsicWidth
+            val height = drawable.intrinsicHeight
+            if (width > 0 && height > 0) {
+                GifMemoryCache.putAspect(url, width.toFloat() / height)
+            }
+            onLoaded?.invoke()
+        }
     }
     LaunchedEffect(drawable, playing) {
         val animated = drawable as? AnimatedImageDrawable ?: return@LaunchedEffect
         animated.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
         if (playing) {
             animated.start()
-            while (isActive) {
-                withFrameNanos { frameTick++ }
+            try {
+                while (isActive) {
+                    withFrameNanos { frameTick++ }
+                }
+            } finally {
+                animated.stop()
             }
         } else {
             animated.stop()
