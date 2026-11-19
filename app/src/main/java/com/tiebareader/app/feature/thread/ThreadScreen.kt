@@ -1,7 +1,6 @@
 package com.tiebareader.app.feature.thread
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -72,7 +71,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -735,11 +733,6 @@ private fun FloorCard(
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         menuExpanded = true
     }
-    val pressedScale by animateFloatAsState(
-        targetValue = if (pressed && animationLevel > 0) 0.988f else 1f,
-        animationSpec = if (animationLevel == 0) snap() else tween(durationMillis = 140),
-        label = "floorPressScale",
-    )
     val pressedHighlight = animateColorAsState(
         targetValue = if (pressed && animationLevel > 0) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
@@ -750,12 +743,7 @@ private fun FloorCard(
         label = "floorPressHighlight",
     )
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressedScale
-                scaleY = pressedScale
-            },
+        modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
     ) {
         Box {
