@@ -30,6 +30,17 @@ class AppContainer(context: Context) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val httpClient by lazy { buildOkHttpClient() }
 
+    /**
+     * 图片 CDN 和头像地址经常通过 302 跳转。API 客户端为了手动处理跳转关闭了 followRedirects，
+     * 图片请求必须使用允许跳转的客户端，否则被缓存掩盖的跳转地址会一直加载失败。
+     */
+    val imageHttpClient by lazy {
+        httpClient.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
     val requestBuilder by lazy { TiebaRequestBuilder(createDeviceProfile(appContext)) }
     val client by lazy { TiebaClient(requestBuilder, httpClient) }
     val settings by lazy { SettingsStore(appContext) }

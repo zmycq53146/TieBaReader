@@ -209,7 +209,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
             val ok = runCatching {
                 val target = url?.takeIf { it.isNotBlank() } ?: return@runCatching false
                 val bytes = GifMemoryCache.get(target)
-                    ?: MediaShare.downloadBytes(app.container.client.httpClient, target)
+                    ?: MediaShare.downloadBytes(app.container.imageHttpClient, target)
                     ?: return@runCatching false
                 val extension = MediaShare.extensionOf(bytes, isAnimatedImage(image), target)
                 val fileName = "tieba_${System.currentTimeMillis()}.$extension"
@@ -230,7 +230,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
         scope.launch {
             sharing = true
             val ok = runCatching {
-                MediaShare.shareImage(context, app.container.client.httpClient, image, url)
+                MediaShare.shareImage(context, app.container.imageHttpClient, image, url)
             }.getOrDefault(false)
             sharing = false
             if (!ok) snackbar.showSnackbar("分享失败")
@@ -413,7 +413,7 @@ fun MediaViewerScreen(onBack: () -> Unit) {
                 }
                 LaunchedEffect(image, originalUrl) {
                     if (!image.isAnimated) {
-                        GifTypeDetector.detect(app.container.client.httpClient, originalUrl ?: previewUrl)
+                        GifTypeDetector.detect(app.container.imageHttpClient, originalUrl ?: previewUrl)
                     }
                 }
                 val originalRequestModel = remember(context, originalUrl, aspect, pageOriginalAttempt) {

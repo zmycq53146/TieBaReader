@@ -209,7 +209,7 @@ private fun MediaCell(
     val animated = remember(image, cacheVersion) { isAnimatedImage(image) }
     val app = context.applicationContext as TiebaApplication
     LaunchedEffect(gifUrl, image.isAnimated) {
-        if (!image.isAnimated) GifTypeDetector.detect(app.container.client.httpClient, gifUrl)
+        if (!image.isAnimated) GifTypeDetector.detect(app.container.imageHttpClient, gifUrl)
     }
     val shouldPlay = remember(image, settings, cacheVersion) {
         canPlayGif(context, settings, image)
@@ -274,7 +274,7 @@ internal fun MediaActionsMenu(
                 onDismiss()
                 scope.launch {
                     val ok = runCatching {
-                        MediaShare.shareImage(context, app.container.client.httpClient, image)
+                        MediaShare.shareImage(context, app.container.imageHttpClient, image)
                     }.getOrDefault(false)
                     if (!ok) Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()
                 }
@@ -419,7 +419,7 @@ fun GifImage(
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
                     .header(ImageDownloadProgressTracker.HEADER, url)
                     .build()
-                app.container.client.httpClient.newCall(request).execute().use { response ->
+                app.container.imageHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) response.body.bytes() else null
                 }
             }.getOrNull()?.takeIf { it.isNotEmpty() }

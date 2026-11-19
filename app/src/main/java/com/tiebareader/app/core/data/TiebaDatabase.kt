@@ -158,6 +158,12 @@ interface FavoriteForumDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: FavoriteForumEntity)
 
+    @Query("SELECT * FROM favorite_forums WHERE name = :name")
+    suspend fun find(name: String): FavoriteForumEntity?
+
+    @Query("UPDATE favorite_forums SET displayName = :displayName, avatarUrl = :avatarUrl WHERE name = :name")
+    suspend fun updateMeta(name: String, displayName: String, avatarUrl: String?)
+
     @Query("DELETE FROM favorite_forums WHERE name = :name")
     suspend fun delete(name: String)
 
@@ -297,6 +303,28 @@ class ForumLocalRepository(
             ),
         )
         recentDao.trim(RECENT_KEEP)
+        updateFavoriteMeta(cleanName, displayName, avatarUrl)
+    }
+
+    /** 用最新拉取到的吧信息修正收藏里的名称与头像，避免收藏长期停留在过期链接上。 */
+    suspend fun syncFavoriteMeta(forums: List<Forum>) {
+        forums.forEach { forum ->
+            updateFavoriteMeta(cleanForumName(forum.name), forum.displayName, forum.avatarUrl)
+        }
+    }
+
+    suspend fun syncFavoriteMeta(forum: Forum) {
+        updateFavoriteMeta(cleanForumName(forum.name), forum.displayName, forum.avatarUrl)
+    }
+
+    private suspend fun updateFavoriteMeta(name: String, displayName: String?, avatarUrl: String?) {
+        if (name.isEmpty()) return
+        val existing = favoriteDao.find(name) ?: return
+        val nextDisplay = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: existing.displayName
+        val nextAvatar = avatarUrl?.takeIf { it.isNotBlank() } ?: existing.avatarUrl
+        if (nextDisplay != existing.displayName || nextAvatar != existing.avatarUrl) {
+            favoriteDao.updateMeta(name, nextDisplay, nextAvatar)
+        }
     }
 
     suspend fun toggleFavorite(forum: Forum) {

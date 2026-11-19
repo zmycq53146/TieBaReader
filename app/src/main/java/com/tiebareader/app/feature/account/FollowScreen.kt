@@ -44,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import com.tiebareader.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,7 +127,19 @@ fun FollowScreen(
     val followedForums = remember(state.forums, favoriteNames) {
         state.forums.filterNot { it.name in favoriteNames }
     }
-    val favoriteIcons = remember(favorites) { favorites.map { it.toIconData() } }
+    val favoriteIcons = remember(favorites, state.forums, recentForums) {
+        val live = HashMap<String, Pair<String?, String>>()
+        recentForums.forEach { live[it.name] = it.avatarUrl to it.displayName }
+        state.forums.forEach { forum -> live[forum.name] = forum.avatarUrl to forum.displayName }
+        favorites.map { entity ->
+            val icon = entity.toIconData()
+            val fresh = live[icon.name] ?: return@map icon
+            icon.copy(
+                displayName = fresh.second.trim().ifEmpty { icon.displayName },
+                avatarUrl = fresh.first?.takeIf { it.isNotBlank() } ?: icon.avatarUrl,
+            )
+        }
+    }
     val followedIcons = remember(followedForums) { followedForums.map { it.toIconData() } }
 
     Scaffold(
@@ -235,6 +248,7 @@ fun FollowScreen(
                             favorite = true,
                             onClick = { onOpenForum(icon.name) },
                             onToggleFavorite = { vm.toggleFavorite(icon.toForum()) },
+                            onAvatarError = { vm.refreshFavoriteAvatar(icon.name) },
                         )
                     }
                 }
@@ -365,6 +379,7 @@ private fun ForumIconCell(
     favorite: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onAvatarError: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -377,7 +392,7 @@ private fun ForumIconCell(
                 .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ForumAvatarCircle(icon.name, icon.avatarUrl, 52.dp)
+            ForumAvatarCircle(icon.name, icon.avatarUrl, 52.dp, onError = onAvatarError)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = displayForumName(icon.displayName),
@@ -404,16 +419,29 @@ private fun ForumIconCell(
 }
 
 @Composable
-private fun ForumAvatarCircle(name: String, avatarUrl: String?, size: Dp) {
+private fun ForumAvatarCircle(
+    name: String,
+    avatarUrl: String?,
+    size: Dp,
+    onError: (() -> Unit)? = null,
+) {
+    var failed by remember(avatarUrl) { mutableStateOf(false) }
+    LaunchedEffect(avatarUrl) {
+        if (avatarUrl.isNullOrBlank()) onError?.invoke()
+    }
     Box(
         Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (!avatarUrl.isNullOrBlank()) {
+        if (!avatarUrl.isNullOrBlank() && !failed) {
             AsyncImage(
                 model = avatarUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onError = {
+                    failed = true
+                    onError?.invoke()
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

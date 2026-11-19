@@ -19,6 +19,24 @@ private fun Double.formatOne(): String {
     return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
 }
 
+fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> "${gb.formatSize()} GB"
+        mb >= 1.0 -> "${mb.formatSize()} MB"
+        kb >= 1.0 -> "${kb.formatSize()} KB"
+        else -> "$bytes B"
+    }
+}
+
+private fun Double.formatSize(): String {
+    val rounded = kotlin.math.round(this * 10) / 10.0
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
+
 fun formatTime(epochSeconds: Long?): String {
     if (epochSeconds == null || epochSeconds <= 0) return ""
     val instant = Instant.ofEpochSecond(epochSeconds)

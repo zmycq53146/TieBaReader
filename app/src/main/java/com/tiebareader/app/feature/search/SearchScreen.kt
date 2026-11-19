@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,7 +100,7 @@ fun SearchScreen(
     val listState = rememberLazyStaggeredGridState()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var history by remember { mutableStateOf(app.container.searchHistory.history()) }
+    val history by app.container.searchHistory.history.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
@@ -106,7 +108,6 @@ fun SearchScreen(
         vm.submit()
         if (state.query.isNotBlank()) {
             app.container.searchHistory.add(state.query)
-            history = app.container.searchHistory.history()
         }
         keyboard?.hide()
     }
@@ -154,16 +155,13 @@ fun SearchScreen(
                         vm.updateQuery(keyword)
                         vm.submit(keyword)
                         app.container.searchHistory.add(keyword)
-                        history = app.container.searchHistory.history()
                         keyboard?.hide()
                     },
                     onRemove = { keyword ->
                         app.container.searchHistory.remove(keyword)
-                        history = app.container.searchHistory.history()
                     },
                     onClear = {
                         app.container.searchHistory.clear()
-                        history = emptyList()
                     },
                 )
             } else {
@@ -252,6 +250,24 @@ private fun SearchLanding(
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("清空搜索历史？") },
+            text = { Text("将删除本机保存的全部搜索记录（共 ${history.size} 条），删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        showClearConfirm = false
+                        onClear()
+                    },
+                ) { Text("清空") }
+            },
+            dismissButton = { TextButton(onClick = { showClearConfirm = false }) { Text("取消") } },
+        )
+    }
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
@@ -259,7 +275,7 @@ private fun SearchLanding(
             Text("搜索历史", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.weight(1f))
             if (history.isNotEmpty()) {
-                TextButton(onClick = onClear) { Text("清空") }
+                TextButton(onClick = { showClearConfirm = true }) { Text("清空") }
             }
         }
         if (history.isEmpty()) {

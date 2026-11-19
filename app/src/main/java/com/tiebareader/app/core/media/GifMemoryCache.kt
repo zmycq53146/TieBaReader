@@ -25,6 +25,9 @@ object GifMemoryCache {
     fun contains(url: String): Boolean = cache.get(url) != null
 
     @Synchronized
+    fun sizeBytes(): Long = cache.size().toLong()
+
+    @Synchronized
     fun isAnimated(url: String?): Boolean =
         !url.isNullOrBlank() && (url in animatedUrls || cache.get(url) != null)
 

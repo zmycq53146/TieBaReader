@@ -18,7 +18,7 @@ class TiebaApplication : Application() {
             ImageLoader.Builder(context)
                 .crossfade(true)
                 .components {
-                    add(OkHttpNetworkFetcherFactory(callFactory = { container.client.httpClient }))
+                    add(OkHttpNetworkFetcherFactory(callFactory = { container.imageHttpClient }))
                     add(GifDecoder.Factory())
                 }
                 .build()

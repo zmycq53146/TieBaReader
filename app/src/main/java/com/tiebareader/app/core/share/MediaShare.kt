@@ -81,6 +81,13 @@ object MediaShare {
         runCatching { File(context.cacheDir, SHARE_DIR).deleteRecursively() }
     }
 
+    fun sharedCacheSize(context: Context): Long = runCatching {
+        File(context.cacheDir, SHARE_DIR)
+            .walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }.getOrDefault(0L)
+
     fun mimeTypeOf(file: File, animated: Boolean): String = when (file.extension.lowercase()) {
         "gif" -> "image/gif"
         "png" -> "image/png"

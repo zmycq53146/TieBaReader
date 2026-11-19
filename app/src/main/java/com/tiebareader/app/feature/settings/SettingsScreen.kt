@@ -1,5 +1,6 @@
 package com.tiebareader.app.feature.settings
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -25,31 +29,36 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.tiebareader.app.core.design.component.CompactTopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
 import com.tiebareader.app.BuildConfig
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.design.component.SectionHeader
-import com.tiebareader.app.core.media.GifMemoryCache
+import com.tiebareader.app.core.design.formatBytes
+import com.tiebareader.app.core.design.theme.LocalHapticsEnabled
 import com.tiebareader.app.core.model.GifPolicy
 import com.tiebareader.app.core.model.ImageQuality
 import com.tiebareader.app.core.model.ThemeMode
-import com.tiebareader.app.core.share.MediaShare
 import com.tiebareader.app.navigation.appViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -63,7 +72,32 @@ fun SettingsScreen(
     val vm: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val account by app.container.accountStore.account.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
+    val clearingImages by vm.clearingImages.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
     var showLoggedOut by remember { mutableStateOf(false) }
+    var pendingCleanup by remember { mutableStateOf<CleanupTarget?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+
+    LaunchedEffect(Unit) { vm.refreshStorage() }
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            vm.consumeMessage()
+        }
+    }
+
+    fun confirmCleanup(target: CleanupTarget) {
+        pendingCleanup = null
+        if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        when (target) {
+            CleanupTarget.SearchHistory -> vm.clearSearchHistory()
+            CleanupTarget.ImageCache -> vm.clearImageCache()
+        }
+    }
 
     if (showLoggedOut) {
         AlertDialog(
@@ -80,6 +114,41 @@ fun SettingsScreen(
         )
     }
 
+    when (pendingCleanup) {
+        CleanupTarget.SearchHistory -> AlertDialog(
+            onDismissRequest = { pendingCleanup = null },
+            title = { Text("清空搜索历史？") },
+            text = {
+                Text("将删除本机保存的全部搜索记录（共 ${storage.searchCount} 条），删除后无法恢复。")
+            },
+            confirmButton = {
+                TextButton(
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = { confirmCleanup(CleanupTarget.SearchHistory) },
+                ) { Text("清空") }
+            },
+            dismissButton = { TextButton(onClick = { pendingCleanup = null }) { Text("取消") } },
+        )
+        CleanupTarget.ImageCache -> AlertDialog(
+            onDismissRequest = { pendingCleanup = null },
+            title = { Text("清除图片缓存？") },
+            text = {
+                Text(
+                    "将清除已下载的图片和动图缓存（约 ${formatBytes(storage.imageCacheBytes)}）。" +
+                        "清除后重新浏览需要重新下载，可能消耗流量。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    onClick = { confirmCleanup(CleanupTarget.ImageCache) },
+                ) { Text("清除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingCleanup = null }) { Text("取消") } },
+        )
+        null -> Unit
+    }
+
     Scaffold(
         topBar = {
             CompactTopAppBar(
@@ -91,6 +160,7 @@ fun SettingsScreen(
                 title = { Text("设置") },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
             Modifier
@@ -212,26 +282,30 @@ fun SettingsScreen(
             }
 
             SettingsGroup("本地数据") {
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        app.container.searchHistory.clear()
-                    }.padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("清空搜索历史", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                }
+                SettingsActionRow(
+                    title = "清空搜索历史",
+                    subtitle = when {
+                        storage.loading -> "正在统计…"
+                        storage.searchCount == 0 -> "暂无搜索记录"
+                        else -> "共 ${storage.searchCount} 条记录，仅保存在本机"
+                    },
+                    enabled = !storage.loading && storage.searchCount > 0,
+                    busy = false,
+                    onClick = { pendingCleanup = CleanupTarget.SearchHistory },
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        SingletonImageLoader.get(context).diskCache?.clear()
-                        SingletonImageLoader.get(context).memoryCache?.clear()
-                        GifMemoryCache.clear()
-                        MediaShare.clearSharedCache(context)
-                    }.padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("清除图片缓存", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                }
+                SettingsActionRow(
+                    title = "清除图片缓存",
+                    subtitle = when {
+                        clearingImages -> "正在清理…"
+                        storage.loading -> "正在统计…"
+                        storage.imageCacheBytes <= 0L -> "暂无缓存"
+                        else -> "当前约 ${formatBytes(storage.imageCacheBytes)}，清理后需重新下载"
+                    },
+                    enabled = !storage.loading && !clearingImages && storage.imageCacheBytes > 0L,
+                    busy = clearingImages,
+                    onClick = { pendingCleanup = CleanupTarget.ImageCache },
+                )
             }
 
             Text(
@@ -262,6 +336,37 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun SettingsActionRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled || busy) 1f else 0.5f)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+@Composable
 private fun SettingSwitch(
     title: String,
     subtitle: String,
@@ -285,3 +390,5 @@ private fun SettingSwitch(
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
+
+private enum class CleanupTarget { SearchHistory, ImageCache }
