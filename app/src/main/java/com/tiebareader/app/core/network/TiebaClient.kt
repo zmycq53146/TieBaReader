@@ -5,6 +5,7 @@ import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import com.tiebareader.app.core.model.Account
 import com.tiebareader.app.core.model.Forum
+import com.tiebareader.app.core.model.ForumLevel
 import com.tiebareader.app.core.model.ForumPage
 import com.tiebareader.app.core.model.ForumThreadCategory
 import com.tiebareader.app.core.model.LikeObjectType
@@ -32,6 +33,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import tieba.GetLevelInfo
 import tieba.Personalized
 import tieba.frsPage.FrsPage
 import tieba.pbFloor.PbFloorResponseOuterClass
@@ -141,6 +143,19 @@ class TiebaClient(
         }
         val request = requestBuilder.formRequest("/c/f/frs/frsBottom", fields)
         return TiebaJsonMapper.forumInfo(sendText(request), name)
+    }
+
+    suspend fun forumLevel(account: Account, forumId: Long): ForumLevel {
+        if (forumId <= 0) throw TiebaException.Api(-1, "未获取到贴吧信息")
+        val request = requestBuilder.protobufRequest(
+            path = "/c/f/forum/getLevelInfo",
+            query = mapOf("cmd" to "301005"),
+            message = protoFactory.forumLevel(account, forumId),
+            account = account,
+        )
+        return TiebaProtoMapper.forumLevel(
+            sendProto(request, GetLevelInfo.GetLevelInfoResponse.parser()),
+        )
     }
 
     suspend fun thread(

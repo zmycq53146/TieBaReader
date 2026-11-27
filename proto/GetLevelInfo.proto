@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package tieba;
+
+import "CommonRequest.proto";
+import "Error.proto";
+
+// Project-maintained projection of /c/f/forum/getLevelInfo (cmd 301005).
+// Field numbers are wire identifiers and must only change with a matching
+// fixture update.
+message GetLevelInfoRequestData {
+  int64 forum_id = 1;
+  CommonRequest common = 2;
+}
+
+message GetLevelInfoRequest {
+  GetLevelInfoRequestData data = 1;
+}
+
+message GetLevelInfoResponseData {
+  int32 is_like = 2;
+  int32 user_level = 3;
+  string level_name = 4;
+}
+
+message GetLevelInfoResponse {
+  GetLevelInfoResponseData data = 1;
+  Error error = 2;
+}

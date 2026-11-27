@@ -100,6 +100,7 @@ import com.tiebareader.app.core.design.component.ContentBlocks
 import com.tiebareader.app.core.design.component.EmoticonImage
 import com.tiebareader.app.core.design.component.ErrorState
 import com.tiebareader.app.core.design.component.FloorSeparator
+import com.tiebareader.app.core.design.component.LevelBadge
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.component.ReplyComposerSheet
 import com.tiebareader.app.core.design.component.RestorePositionPill
@@ -526,7 +527,19 @@ private fun ThreadHeader(page: ThreadPage, onOpenForum: () -> Unit) {
             Avatar(page.thread.author, size = 32)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
-                Text(page.thread.author.resolvedName, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        page.thread.author.resolvedName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (page.thread.author.level > 0) {
+                        Spacer(Modifier.width(5.dp))
+                        LevelBadge(page.thread.author.level)
+                    }
+                }
                 Text(
                     formatTime(page.thread.createdAtEpochSeconds),
                     style = MaterialTheme.typography.labelSmall,
@@ -793,11 +806,17 @@ private fun FloorCard(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.combinedClickable(
-                                onClick = onOpenUser,
-                                onLongClick = openMenu,
-                            ),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .combinedClickable(
+                                    onClick = onOpenUser,
+                                    onLongClick = openMenu,
+                                ),
                         )
+                        if (post.author.level > 0) {
+                            Spacer(Modifier.width(5.dp))
+                            LevelBadge(post.author.level)
+                        }
                         if (isOp) {
                             Spacer(Modifier.width(5.dp))
                             Text(

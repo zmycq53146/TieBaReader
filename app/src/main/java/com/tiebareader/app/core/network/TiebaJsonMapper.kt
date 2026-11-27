@@ -131,8 +131,9 @@ object TiebaJsonMapper {
         val posts = rawPosts.objects().mapNotNull { item -> jsonPost(item, threadId, users) }
         val firstPost = posts.firstOrNull { it.floor == 1 } ?: posts.firstOrNull()
         val forumName = forumObject.string("name").ifBlank { threadObject.optJSONObject("forum")?.string("name").orEmpty() }
-        val authorObject = threadObject.optJSONObject("author")
-        val author = authorObject?.let(::user) ?: firstPost?.author ?: UserSummary()
+        val author = resolveAuthor(threadObject.optJSONObject("author"), users)
+            ?: firstPost?.author
+            ?: UserSummary()
         val summary = ThreadSummary(
             id = threadId,
             forumId = threadObject.long("fid").takeIf { it != 0L },
@@ -216,11 +217,19 @@ object TiebaJsonMapper {
         }
     }
 
+    private fun resolveAuthor(authorObject: JSONObject?, users: Map<Long, UserSummary>): UserSummary? {
+        val author = authorObject?.let(::user) ?: return null
+        if (author.level > 0) return author
+        val fallback = users[author.id] ?: return author
+        return if (fallback.level > 0) author.copy(level = fallback.level) else author
+    }
+
     private fun jsonPost(item: JSONObject, threadId: Long, users: Map<Long, UserSummary>): Post? {
         val id = item.ulong("id").takeIf { it != 0uL } ?: return null
         val authorId = item.long("author_id")
-        val authorObject = item.optJSONObject("author")
-        val author = authorObject?.let(::user) ?: users[authorId] ?: UserSummary(id = authorId)
+        val author = resolveAuthor(item.optJSONObject("author"), users)
+            ?: users[authorId]
+            ?: UserSummary(id = authorId)
         val subList = item.optJSONObject("sub_post_list")?.optJSONArray("sub_post_list") ?: JSONArray()
         val preview = subList.objects().mapNotNull { sub -> jsonPost(sub, threadId, users) }.map { post ->
             com.tiebareader.app.core.model.Subpost(

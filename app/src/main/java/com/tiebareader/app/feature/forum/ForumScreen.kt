@@ -68,6 +68,7 @@ import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.displayForumName
 import com.tiebareader.app.core.design.formatCount
 import com.tiebareader.app.core.design.component.ErrorState
+import com.tiebareader.app.core.design.component.LevelBadge
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.component.PinnedThreadsSection
 import com.tiebareader.app.core.design.component.ScrollToTopFab
@@ -302,6 +303,7 @@ fun ForumScreen(
                                         itemsIndexed(feedThreads, key = { _, item -> item.id }) { _, thread ->
                                             ThreadCard(
                                                 thread = thread,
+                                                showAuthorLevel = true,
                                                 onClick = { onOpenThread(thread.id, thread.forumId ?: state.forum.id, null) },
                                                 onForumClick = {},
                                                 onUserClick = { onOpenUser(it, thread.author.resolvedName) },
@@ -413,6 +415,28 @@ private fun ForumHeader(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
+                    )
+                }
+            }
+        }
+        state.forumLevel?.takeIf { it.userLevel > 0 }?.let { level ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "本吧等级",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LevelBadge(level.userLevel)
+                if (level.levelName.isNotBlank()) {
+                    Text(
+                        level.levelName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

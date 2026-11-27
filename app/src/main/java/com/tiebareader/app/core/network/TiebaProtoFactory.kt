@@ -5,6 +5,8 @@ import com.tiebareader.app.core.model.ForumThreadCategory
 import com.tiebareader.app.core.model.ThreadReplySort
 import com.tiebareader.app.core.model.UserSummary
 import tieba.AppPosInfoOuterClass.AppPosInfo
+import tieba.GetLevelInfo.GetLevelInfoRequest
+import tieba.GetLevelInfo.GetLevelInfoRequestData
 import tieba.Personalized
 import tieba.frsPage.FrsPage
 import tieba.pbFloor.PbFloorRequestOuterClass
@@ -63,6 +65,14 @@ class TiebaProtoFactory(
             .apply { if (category.isGood) setIsGood(1) }
             .build()
         return FrsPage.FrsPageRequest.newBuilder().setData(data).build()
+    }
+
+    fun forumLevel(account: Account, forumId: Long): GetLevelInfoRequest {
+        val data = GetLevelInfoRequestData.newBuilder()
+            .setForumId(forumId)
+            .setCommon(requestBuilder.commonRequest(account))
+            .build()
+        return GetLevelInfoRequest.newBuilder().setData(data).build()
     }
 
     fun threadPage(

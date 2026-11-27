@@ -4,6 +4,7 @@ import android.util.Log
 import com.tiebareader.app.BuildConfig
 import com.tiebareader.app.core.model.ContentBlock
 import com.tiebareader.app.core.model.Forum
+import com.tiebareader.app.core.model.ForumLevel
 import com.tiebareader.app.core.model.ForumPage
 import com.tiebareader.app.core.model.ImageContent
 import com.tiebareader.app.core.model.Post
@@ -17,6 +18,7 @@ import com.tiebareader.app.core.model.UserThreadsPage
 import java.net.URI
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import tieba.ErrorOuterClass.Error
+import tieba.GetLevelInfo.GetLevelInfoResponse
 import tieba.MediaOuterClass.Media
 import tieba.PbContentOuterClass.PbContent
 import tieba.PostOuterClass.Post as ProtoPost
@@ -51,6 +53,17 @@ object TiebaProtoMapper {
             threads = threads,
             currentPage = page,
             hasMore = response.data.threadListCount > 0,
+        )
+    }
+
+    fun forumLevel(response: GetLevelInfoResponse): ForumLevel {
+        validate(response.error)
+        if (!response.hasData()) return ForumLevel()
+        val data = response.data
+        return ForumLevel(
+            userLevel = data.userLevel,
+            levelName = data.levelName,
+            isFollowed = data.isLike != 0,
         )
     }
 

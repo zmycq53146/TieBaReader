@@ -24,6 +24,12 @@ data class Forum(
     val title: String get() = displayName.ifBlank { name }
 }
 
+data class ForumLevel(
+    val userLevel: Int = 0,
+    val levelName: String = "",
+    val isFollowed: Boolean = false,
+)
+
 data class ImageContent(
     val thumbnailUrl: String?,
     val originalUrl: String?,

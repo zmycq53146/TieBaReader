@@ -56,6 +56,7 @@ import com.tiebareader.app.core.model.TiebaEmoticon
 fun ThreadCard(
     thread: ThreadSummary,
     modifier: Modifier = Modifier,
+    showAuthorLevel: Boolean = false,
     onClick: () -> Unit,
     onForumClick: (String) -> Unit = {},
     onUserClick: (Long) -> Unit = {},
@@ -133,19 +134,28 @@ fun ThreadCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(thread.author, size = 24)
                     Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = thread.author.resolvedName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .combinedClickable(
-                                onClick = { if (thread.author.id > 0) onUserClick(thread.author.id) },
-                                onLongClick = {},
-                            ),
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = thread.author.resolvedName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .combinedClickable(
+                                    onClick = { if (thread.author.id > 0) onUserClick(thread.author.id) },
+                                    onLongClick = {},
+                                ),
+                        )
+                        if (showAuthorLevel && thread.author.level > 0) {
+                            Spacer(Modifier.width(5.dp))
+                            LevelBadge(thread.author.level)
+                        }
+                    }
                     Stat(Icons.Outlined.ChatBubbleOutline, formatCount(thread.replyCount))
                     Stat(Icons.Outlined.Visibility, formatCount(thread.viewCount))
                     if (thread.likeCount > 0) {

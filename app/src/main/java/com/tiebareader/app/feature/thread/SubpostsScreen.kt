@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +61,7 @@ import com.tiebareader.app.core.design.component.ComposerTrigger
 import com.tiebareader.app.core.design.component.ContentBlocks
 import com.tiebareader.app.core.design.component.ErrorState
 import com.tiebareader.app.core.design.component.FloorSeparator
+import com.tiebareader.app.core.design.component.LevelBadge
 import com.tiebareader.app.core.design.component.LoadingDots
 import com.tiebareader.app.core.design.component.ReplyComposerSheet
 import com.tiebareader.app.core.design.component.ReplyComposerTarget
@@ -393,12 +395,24 @@ private fun ParentPostCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(post.author, size = 30)
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    post.author.resolvedName,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.clickable { onOpenUser(post.author.id, post.author.resolvedName) },
-                )
-                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        post.author.resolvedName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable { onOpenUser(post.author.id, post.author.resolvedName) },
+                    )
+                    if (post.author.level > 0) {
+                        Spacer(Modifier.width(5.dp))
+                        LevelBadge(post.author.level)
+                    }
+                }
                 Text(
                     "${post.floor}楼",
                     style = MaterialTheme.typography.labelSmall,
@@ -447,15 +461,26 @@ private fun SubpostCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(subpost.author, size = 26)
                 Spacer(Modifier.width(7.dp))
-                Text(
-                    subpost.author.resolvedName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { onOpenUser(subpost.author.id, subpost.author.resolvedName) },
-                )
-                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        subpost.author.resolvedName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onOpenUser(subpost.author.id, subpost.author.resolvedName) },
+                    )
+                    if (subpost.author.level > 0) {
+                        Spacer(Modifier.width(5.dp))
+                        LevelBadge(subpost.author.level)
+                    }
+                }
                 Text(
                     formatTime(subpost.createdAtEpochSeconds),
                     style = MaterialTheme.typography.labelSmall,

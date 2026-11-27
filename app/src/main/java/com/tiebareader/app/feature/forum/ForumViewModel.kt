@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.tiebareader.app.TiebaApplication
 import com.tiebareader.app.core.data.blocksThread
 import com.tiebareader.app.core.model.Forum
+import com.tiebareader.app.core.model.ForumLevel
 import com.tiebareader.app.core.model.ForumThreadCategory
 import com.tiebareader.app.core.model.ThreadSummary
 import com.tiebareader.app.core.network.TiebaException
@@ -31,6 +32,7 @@ data class ForumUiState(
     val followBusy: Boolean = false,
     val message: String? = null,
     val limitedMode: Boolean = false,
+    val forumLevel: ForumLevel? = null,
 ) {
     val showSkeleton: Boolean get() = loading && threads.isEmpty()
 }
@@ -43,12 +45,24 @@ class ForumViewModel(
     val state: StateFlow<ForumUiState> = _state.asStateFlow()
     private var page = 0
     private var job: kotlinx.coroutines.Job? = null
+    private var levelJob: kotlinx.coroutines.Job? = null
+    private var levelKey: String? = null
 
     init {
         refresh()
         viewModelScope.launch {
             app.container.signStore.signedUpdates.collect {
                 refreshSignedToday()
+            }
+        }
+        viewModelScope.launch {
+            app.container.accountStore.account.collect { account ->
+                if (account == null) {
+                    levelKey = null
+                    _state.update { it.copy(forumLevel = null) }
+                } else {
+                    refreshForumLevel()
+                }
             }
         }
     }
@@ -87,6 +101,7 @@ class ForumViewModel(
                 .onSuccess {
                     markSignedToday()
                     _state.update { it.copy(signing = false, isSignedToday = true, message = "签到成功") }
+                    refreshForumLevel(force = true)
                 }
                 .onFailure { error ->
                     if (error.isAlreadySignedForum()) {
@@ -110,6 +125,29 @@ class ForumViewModel(
         val uid = app.container.accountStore.account.value?.uid
         val signed = forumId > 0 && app.container.signStore.signedToday(uid).contains(forumId)
         _state.update { it.copy(isSignedToday = signed) }
+    }
+
+    private fun refreshForumLevel(force: Boolean = false) {
+        val account = app.container.accountStore.account.value ?: return
+        val forumId = _state.value.forum.id
+        if (forumId <= 0) return
+        val key = "${account.uid}:$forumId"
+        if (!force && levelKey == key) return
+        levelKey = key
+        levelJob?.cancel()
+        levelJob = viewModelScope.launch {
+            runCatching { app.container.client.forumLevel(account, forumId) }
+                .onSuccess { level ->
+                    if (app.container.accountStore.account.value?.uid == account.uid &&
+                        _state.value.forum.id == forumId
+                    ) {
+                        _state.update { it.copy(forumLevel = level) }
+                    }
+                }
+                .onFailure {
+                    if (levelKey == key) levelKey = null
+                }
+        }
     }
 
     fun toggleFollow() {
@@ -214,6 +252,7 @@ class ForumViewModel(
                     val forum = enrichForum(result.forum)
                     _state.update { it.copy(forum = forum) }
                     refreshSignedToday()
+                    refreshForumLevel()
                     app.container.forumLocalRepository.recordVisit(
                         name = forum.name.ifBlank { _state.value.forumName },
                         displayName = forum.displayName,
@@ -246,6 +285,7 @@ class ForumViewModel(
                         val forum = enrichForum(_state.value.forum)
                         _state.update { it.copy(forum = forum) }
                         refreshSignedToday()
+                        refreshForumLevel()
                     }
                 } else {
                     _state.update {
