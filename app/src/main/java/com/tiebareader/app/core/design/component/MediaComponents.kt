@@ -59,7 +59,10 @@ import coil3.decode.BitmapFactoryDecoder
 import coil3.decode.Decoder
 import coil3.decode.StaticImageDecoder
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.tiebareader.app.TiebaApplication
+import com.tiebareader.app.core.share.LocalShareImageTracker
+import com.tiebareader.app.core.share.TrackShareImage
 import com.tiebareader.app.core.design.Adaptive
 import com.tiebareader.app.core.design.theme.LocalAppSettings
 import com.tiebareader.app.core.design.theme.LocalTabVisible
@@ -91,6 +94,7 @@ fun MediaGrid(
     maxVisible: Int = 9,
     maxCellHeight: Dp = Adaptive.DetailImageMaxHeight,
     onImageClick: (Int) -> Unit,
+    interactive: Boolean = true,
 ) {
     if (images.isEmpty()) return
     val visible = images.take(maxVisible)
@@ -115,6 +119,7 @@ fun MediaGrid(
                         contentScale = if (tall) ContentScale.Crop else ContentScale.Fit,
                         alignment = if (tall) Alignment.TopCenter else Alignment.Center,
                         onClick = { onImageClick(0) },
+                        interactive = interactive,
                     )
                 }
             }
@@ -142,6 +147,7 @@ fun MediaGrid(
                                 contentScale = if (tall) ContentScale.Crop else ContentScale.Fit,
                                 alignment = if (tall) Alignment.TopCenter else Alignment.Center,
                                 onClick = { onImageClick(index) },
+                                interactive = interactive,
                             )
                         }
                     }
@@ -165,6 +171,7 @@ fun MediaGrid(
                                         contentScale = if (image.isTallImage()) ContentScale.Crop else ContentScale.Fit,
                                         alignment = if (image.isTallImage()) Alignment.TopCenter else Alignment.Center,
                                         onClick = { onImageClick(index) },
+                                        interactive = interactive,
                                     )
                                     if (index == visible.lastIndex && images.size > maxVisible) {
                                         Box(
@@ -200,6 +207,7 @@ private fun MediaCell(
     contentScale: ContentScale = ContentScale.Fit,
     alignment: Alignment = Alignment.Center,
     onClick: () -> Unit,
+    interactive: Boolean = true,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -208,11 +216,11 @@ private fun MediaCell(
     val gifUrl = remember(image) { gifUrlOf(image) }
     val animated = remember(image, cacheVersion) { isAnimatedImage(image) }
     val app = context.applicationContext as TiebaApplication
-    LaunchedEffect(gifUrl, image.isAnimated) {
-        if (!image.isAnimated) GifTypeDetector.detect(app.container.imageHttpClient, gifUrl)
+    LaunchedEffect(gifUrl, image.isAnimated, interactive) {
+        if (interactive && !image.isAnimated) GifTypeDetector.detect(app.container.imageHttpClient, gifUrl)
     }
-    val shouldPlay = remember(image, settings, cacheVersion) {
-        canPlayGif(context, settings, image)
+    val shouldPlay = remember(image, settings, cacheVersion, interactive) {
+        interactive && canPlayGif(context, settings, image)
     }
     val tabVisible = LocalTabVisible.current
     var gifReady by remember(gifUrl, shouldPlay, animated) { mutableStateOf(false) }
@@ -221,9 +229,15 @@ private fun MediaCell(
         modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = { menuExpanded = true },
+            .then(
+                if (interactive) {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { menuExpanded = true },
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
         // GIF 加载完成后隐藏静态预览，避免透明帧透出第一帧预览图
@@ -250,11 +264,13 @@ private fun MediaCell(
         if (animated && !(shouldPlay && gifReady)) {
             GifBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
         }
-        MediaActionsMenu(
-            image = image,
-            expanded = menuExpanded,
-            onDismiss = { menuExpanded = false },
-        )
+        if (interactive) {
+            MediaActionsMenu(
+                image = image,
+                expanded = menuExpanded,
+                onDismiss = { menuExpanded = false },
+            )
+        }
     }
 }
 
@@ -321,11 +337,13 @@ fun StaticAsyncImage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var retryCount by remember(model) { mutableIntStateOf(0) }
-    val request = remember(model, retryCount) {
+    val shareCapture = LocalShareImageTracker.current != null
+    val request = remember(model, retryCount, shareCapture) {
         model?.let {
             ImageRequest.Builder(context)
                 .data(it)
                 .decoderFactory(staticImageDecoderFactory())
+                .allowHardware(!shareCapture)
                 .apply {
                     if (retryCount > 0) {
                         memoryCacheKeyExtra("retry", retryCount.toString())
@@ -348,23 +366,37 @@ fun StaticAsyncImage(
         )
         when (imageState) {
             is AsyncImagePainter.State.Loading -> ShimmerBox(Modifier.matchParentSize(), corner = 10)
-            is AsyncImagePainter.State.Error -> ImageErrorOverlay(
-                onRetry = {
-                    val key = model?.toString()
-                    scope.launch {
-                        if (key != null) {
-                            withContext(Dispatchers.IO) {
-                                SingletonImageLoader.get(context).diskCache?.remove(key)
+            is AsyncImagePainter.State.Error -> if (shareCapture) {
+                Box(
+                    Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "图片",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+            } else {
+                ImageErrorOverlay(
+                    onRetry = {
+                        val key = model?.toString()
+                        scope.launch {
+                            if (key != null) {
+                                withContext(Dispatchers.IO) {
+                                    SingletonImageLoader.get(context).diskCache?.remove(key)
+                                }
                             }
+                            retryCount++
                         }
-                        retryCount++
-                    }
-                },
-                modifier = Modifier.matchParentSize(),
-            )
+                    },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             else -> Unit
         }
     }
+    TrackShareImage(model, imageState)
 }
 
 @Composable
@@ -504,6 +536,7 @@ fun GifImage(
 fun VideoPlaceholder(
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
+    description: String? = null,
 ) {
     Row(
         modifier
@@ -527,7 +560,7 @@ fun VideoPlaceholder(
         Column(Modifier.weight(1f)) {
             Text("视频内容", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
             Text(
-                if (onOpen != null) "点击在浏览器中打开" else "当前版本暂不内嵌播放",
+                description ?: if (onOpen != null) "点击在浏览器中打开" else "当前版本暂不内嵌播放",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -547,12 +580,20 @@ fun EmoticonImage(
         Text(label, modifier = modifier)
         return
     }
-    var imageState by remember(url) {
+    val context = LocalContext.current
+    val shareCapture = LocalShareImageTracker.current != null
+    val model = remember(url, shareCapture) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .allowHardware(!shareCapture)
+            .build()
+    }
+    var imageState by remember(model) {
         mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
     }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         AsyncImage(
-            model = url,
+            model = model,
             contentDescription = label,
             onState = { imageState = it },
             modifier = Modifier.matchParentSize(),
@@ -565,6 +606,7 @@ fun EmoticonImage(
             )
         }
     }
+    TrackShareImage(url, imageState)
 }
 
 @Composable

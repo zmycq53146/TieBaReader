@@ -77,6 +77,41 @@ object MediaShare {
         return target
     }
 
+    fun prepareCacheDir(context: Context): File {
+        val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+        cleanupOldFiles(dir)
+        return dir
+    }
+
+    fun shareFiles(context: Context, files: List<File>, mimeType: String, title: String) {
+        if (files.isEmpty()) return
+        val authority = "${context.packageName}.fileprovider"
+        val uris = files.map { FileProvider.getUriForFile(context, authority, it) }
+        val clip = ClipData.newUri(context.contentResolver, files.first().name, uris.first())
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mimeType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            }
+        }.apply {
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                clipData = clip
+            },
+        )
+    }
+
     fun clearSharedCache(context: Context) {
         runCatching { File(context.cacheDir, SHARE_DIR).deleteRecursively() }
     }

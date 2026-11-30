@@ -160,6 +160,7 @@ fun ThreadScreen(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var menuExpanded by remember { mutableStateOf(false) }
+    var shareRequest by remember { mutableStateOf<ThreadShareRequest?>(null) }
     var replyPost by remember { mutableStateOf<Post?>(null) }
     var replySheetVisible by remember { mutableStateOf(false) }
     val openReply: (Post?) -> Unit = { post ->
@@ -174,6 +175,25 @@ fun ThreadScreen(
                 replySheetVisible = true
             }
         }
+    }
+    val openShareThread: () -> Unit = {
+        menuExpanded = false
+        if (state.page == null) {
+            scope.launch { snackbar.showSnackbar("帖子还在加载") }
+        } else {
+            shareRequest = ThreadShareRequest.Thread
+        }
+    }
+
+    val sharePage = state.page
+    if (shareRequest != null && sharePage != null) {
+        ThreadShareSheet(
+            request = shareRequest!!,
+            page = sharePage,
+            sort = state.sort,
+            onlyThreadAuthor = state.onlyThreadAuthor,
+            onDismiss = { shareRequest = null },
+        )
     }
 
     LaunchedEffect(listState, state.page) {
@@ -315,6 +335,10 @@ fun ThreadScreen(
                             }
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
+                                    text = { Text("生成分享图") },
+                                    onClick = openShareThread,
+                                )
+                                DropdownMenuItem(
                                     text = { Text("复制帖子链接") },
                                     onClick = {
                                         menuExpanded = false
@@ -404,6 +428,10 @@ fun ThreadScreen(
                             )
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
+                                    text = { Text("生成分享图") },
+                                    onClick = openShareThread,
+                                )
+                                DropdownMenuItem(
                                     text = { Text("复制帖子链接") },
                                     onClick = {
                                         menuExpanded = false
@@ -463,6 +491,9 @@ fun ThreadScreen(
                                     clipboard.setText(AnnotatedString(threadLink(threadId)))
                                     scope.launch { snackbar.showSnackbar("链接已复制") }
                                 }
+                                val onShareFloor: (Post) -> Unit = { post ->
+                                    shareRequest = ThreadShareRequest.Floor(post.floor)
+                                }
 
                                 ThreadFloorList(
                                     posts = posts,
@@ -484,6 +515,7 @@ fun ThreadScreen(
                                     onBlockUser = onBlockUserPost,
                                     onOpenLink = onOpenLinkUrl,
                                     onCopyPostLink = onCopyLink,
+                                    onShareImage = onShareFloor,
                                     modifier = Modifier.fillMaxSize(),
                                     header = {
                                         ThreadHeader(
@@ -637,6 +669,7 @@ private fun ThreadFloorList(
     onBlockUser: (Post) -> Unit,
     onOpenLink: (String) -> Unit,
     onCopyPostLink: () -> Unit,
+    onShareImage: (Post) -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     controls: (@Composable () -> Unit)? = null,
@@ -691,6 +724,7 @@ private fun ThreadFloorList(
                     onBlockUser = { onBlockUser(post) },
                     onOpenLink = onOpenLink,
                     onCopyPostLink = onCopyPostLink,
+                    onShareImage = { onShareImage(post) },
                 )
             }
         }
@@ -732,6 +766,7 @@ private fun FloorCard(
     onBlockUser: () -> Unit,
     onOpenLink: (String) -> Unit,
     onCopyPostLink: () -> Unit,
+    onShareImage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -917,6 +952,13 @@ private fun FloorCard(
                                 },
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text("生成分享图") },
+                            onClick = {
+                                menuExpanded = false
+                                onShareImage()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("复制帖子链接") },
                             onClick = {

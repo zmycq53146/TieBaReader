@@ -34,6 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,9 +53,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import com.tiebareader.app.core.design.theme.LocalAnimationLevel
 import com.tiebareader.app.core.design.theme.LocalDarkTheme
 import com.tiebareader.app.core.model.UserSummary
+import com.tiebareader.app.core.share.LocalShareImageTracker
+import com.tiebareader.app.core.share.TrackShareImage
 
 @Composable
 fun Avatar(
@@ -59,6 +68,20 @@ fun Avatar(
     modifier: Modifier = Modifier,
     size: Int = 36,
 ) {
+    val portrait = user.portraitUrl
+    val context = LocalContext.current
+    val shareCapture = LocalShareImageTracker.current != null
+    val model = remember(portrait, shareCapture) {
+        portrait?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .allowHardware(!shareCapture)
+                .build()
+        }
+    }
+    var imageState by remember(model) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
     Box(
         modifier = modifier
             .size(size.dp)
@@ -66,11 +89,12 @@ fun Avatar(
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        if (!user.portraitUrl.isNullOrBlank()) {
+        if (model != null) {
             AsyncImage(
-                model = user.portraitUrl,
+                model = model,
                 contentDescription = user.resolvedName,
                 contentScale = ContentScale.Crop,
+                onState = { imageState = it },
                 modifier = Modifier.matchParentSize(),
             )
         } else {
@@ -81,6 +105,7 @@ fun Avatar(
             )
         }
     }
+    TrackShareImage(portrait, imageState)
 }
 
 @Composable

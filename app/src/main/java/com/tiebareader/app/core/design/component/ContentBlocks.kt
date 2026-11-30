@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,7 @@ fun ContentBlocks(
     onVideoClick: (String) -> Unit = {},
     showMedia: Boolean = true,
     mediaMaxHeight: Dp = Adaptive.DetailImageMaxHeight,
+    staticCapture: Boolean = false,
 ) {
     val images = blocks.mapNotNull { (it as? ContentBlock.Image)?.content }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -71,7 +73,12 @@ fun ContentBlocks(
             ) {
                 snapshot.forEach { block ->
                     when (block) {
-                        is ContentBlock.Text -> {
+                        is ContentBlock.Text -> if (staticCapture) {
+                            Text(
+                                text = block.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        } else {
                             SelectionContainer {
                                 Text(
                                     text = block.text,
@@ -84,8 +91,10 @@ fun ContentBlocks(
                                 text = block.text,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable {
-                                    block.url?.let(onOpenLink)
+                                modifier = if (staticCapture) {
+                                    Modifier
+                                } else {
+                                    Modifier.clickable { block.url?.let(onOpenLink) }
                                 },
                             )
                         }
@@ -95,16 +104,20 @@ fun ContentBlocks(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clickable {
-                                    block.uid?.takeIf { it > 0 }?.let(onUserClick)
+                                modifier = if (staticCapture) {
+                                    Modifier
+                                } else {
+                                    Modifier.clickable { block.uid?.takeIf { it > 0 }?.let(onUserClick) }
                                 },
                             )
                         }
                         is ContentBlock.Emoticon -> EmoticonImage(block)
-                        is ContentBlock.Voice -> VoiceChip(block.durationSeconds)
-                        is ContentBlock.Video -> VideoPlaceholder(
-                            onOpen = block.webUrl?.let { url -> { onVideoClick(url) } },
-                        )
+                        is ContentBlock.Voice -> VoiceChip(block.durationSeconds, interactive = !staticCapture)
+                        is ContentBlock.Video -> if (staticCapture) {
+                            StaticVideoBlock(block.coverUrl, mediaMaxHeight)
+                        } else {
+                            VideoPlaceholder(onOpen = block.webUrl?.let { url -> { onVideoClick(url) } })
+                        }
                         is ContentBlock.Image -> Unit
                     }
                 }
@@ -117,7 +130,7 @@ fun ContentBlocks(
                 when (block) {
                     is ContentBlock.Image -> if (showMedia) {
                         val index = images.indexOf(block.content)
-                        if (block.content.isAnimated) {
+                        if (block.content.isAnimated && !staticCapture) {
                             InlineGif(
                                 image = block.content,
                                 maxHeight = mediaMaxHeight,
@@ -129,13 +142,15 @@ fun ContentBlocks(
                                 maxVisible = 1,
                                 maxCellHeight = mediaMaxHeight,
                                 onImageClick = { onImageClick(images, index.coerceAtLeast(0)) },
+                                interactive = !staticCapture,
                             )
                         }
                     }
-                    is ContentBlock.Video -> VideoPlaceholder(
-                        onOpen = block.webUrl?.let { url -> { onVideoClick(url) } },
-                    )
-                    else -> Unit
+                    is ContentBlock.Video -> if (staticCapture) {
+                        StaticVideoBlock(block.coverUrl, mediaMaxHeight)
+                    } else {
+                        VideoPlaceholder(onOpen = block.webUrl?.let { url -> { onVideoClick(url) } })
+                    }
                 }
             } else {
                 inline.add(block)
@@ -202,11 +217,44 @@ private fun InlineGif(image: ImageContent, maxHeight: Dp, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VoiceChip(seconds: Int) {
+private fun StaticVideoBlock(coverUrl: String?, maxHeight: Dp) {
+    if (coverUrl.isNullOrBlank()) {
+        VideoPlaceholder(onOpen = null, description = "视频")
+        return
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(maxHeight.coerceAtMost(240.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+            StaticAsyncImage(
+                model = coverUrl,
+                contentDescription = "视频",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                "视频",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xB3000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+    }
+}
+
+@Composable
+private fun VoiceChip(seconds: Int, interactive: Boolean = true) {
     Row(
         Modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable { }
+            .then(if (interactive) Modifier.clickable { } else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
